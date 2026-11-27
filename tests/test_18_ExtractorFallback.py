@@ -51,3 +51,6 @@ def test_getType(tmp_path:Path) -> None:
   assert str(fallback.getType(tmp_path/'job.inp')) == 'text/plain'
   assert str(fallback.getType(tmp_path/'world.ts')) == 'text/plain'
   assert str(fallback.getType(tmp_path/'blob.inp')) == 'application/executable'
+  (tmp_path/'loading.lis').write_text('\ufeffTest ID\tVh5205\r\n', encoding='utf-16-le')     # Windows software
+  assert str(fallback.getType(tmp_path/'loading.lis')) == 'text/plain'
+  assert fallback.use(tmp_path/'loading.lis', {'main':''}, None)['content'] == '```\nTest ID\tVh5205\n\n```'
