@@ -185,24 +185,23 @@ class Form(QDialog):
     Args:
       doc (dict):  document to change / create
     """
-    if not doc:
+    if not doc or doc.get('id') not in self.allDocIDs:                 # ignore docs this form did not request
       return
-    if doc['id'] in self.allDocIDs:
-      self.allDocIDs.remove(doc['id'])
-      if 'id' in self.doc and len(self.doc)==1:             # initialize self.doc with a real doc: not just id
-        self.doc = doc
-      else:
-        intersection = set(self.doc).intersection(set(doc))
-        #remove keys that should not be group edited and build dict
-        intersection = intersection.difference({'branch', 'user', 'client', 'metaVendor', 'dataHash', 'extractorHash', 'id', 'type',
-                           'metaUser', 'rev', 'name', 'dateCreated', 'dateModified', 'image', 'gui', ''})
-        docType = list(self.doc['type'])
-        self.doc = {i:'' for i in intersection}
-        self.doc['tags'] = []
-        self.doc['type'] = docType
-      self.allowProjectChange = self.allowProjectChange and self.doc['type'][0]!='x0'# none of the items can be a project
-      if doc['branch'][0]['path']:
-        self.allowProjectUnassign = False
+    self.allDocIDs.remove(doc['id'])
+    if 'id' in self.doc and len(self.doc)==1:               # initialize self.doc with a real doc: not just id
+      self.doc = doc
+    else:
+      intersection = set(self.doc).intersection(set(doc))
+      #remove keys that should not be group edited and build dict
+      intersection = intersection.difference({'branch', 'user', 'client', 'metaVendor', 'dataHash', 'extractorHash', 'id', 'type',
+                         'metaUser', 'rev', 'name', 'dateCreated', 'dateModified', 'image', 'gui', ''})
+      docType = list(self.doc['type'])
+      self.doc = {i:'' for i in intersection}
+      self.doc['tags'] = []
+      self.doc['type'] = docType
+    self.allowProjectChange = self.allowProjectChange and self.doc['type'][0]!='x0'# none of the items can be a project
+    if doc['branch'][0]['path']:
+      self.allowProjectUnassign = False
     if len(self.allDocIDs)==0:
       self.paint()
 
@@ -768,6 +767,9 @@ class Form(QDialog):
           del self.doc[delKey]
         if commandType is Command.FORM_SAVE_NEXT:
           self.comm.changeTable.emit(self.doc['type'][0], '', '')
+        else:                                                                 # show duplicate in project view
+          self.comm.uiRequestHierarchy.emit(self.comm.projectID,
+                                            self.comm.configuration['uiState']['showHiddenProjectTreeItems'])
       else:
         self.accept()                                                                                   #close
         self.close()
