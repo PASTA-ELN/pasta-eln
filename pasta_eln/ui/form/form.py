@@ -476,7 +476,7 @@ class Form(QDialog):
                      f' [{dataHierarchyItem[0]["unit"]}]' if dataHierarchyItem[0]['unit']!='' else \
                      ''
             label += '' if defaultValue[3] is None or defaultValue[3]=='' else f'&nbsp;<b><a href="{defaultValue[3]}">&uArr;</a></b>'
-          if dataHierarchyItem[0]['list'] or isDocID(value):                                  #choice dropdown
+          if dataHierarchyItem[0]['list']:                                                    #choice dropdown
             setattr(self, elementName, QComboBox())
             if ',' in dataHierarchyItem[0]['list']:                             #dataHierarchy-defined choices
               getattr(self, elementName).addItems(dataHierarchyItem[0]['list'].split(','))
