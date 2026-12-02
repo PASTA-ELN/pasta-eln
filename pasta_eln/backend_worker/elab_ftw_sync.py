@@ -183,7 +183,7 @@ class Pasta2Elab:
       report = []
       if progressCallback is not None:
         progressCallback('text', '### Start syncing with eLabFTW server\n#### Set up sync\nStart...')
-      if not self.syncDocTypes():                                                      # sync categories ~1sec
+      if not self.syncDocTypes():
         message = (f'Cannot write to the project group {self.elabProjGroupID} on the server: it is archived '
                    'or you do not have write access. Ask your admin.')
         logging.error(message)
@@ -194,9 +194,11 @@ class Pasta2Elab:
       if progressCallback is not None:
         progressCallback('append', 'Done\n#### Sync each item\nStart...')
       for projID in self.backend.db.getView('viewDocType/x0')['id'].values:
-        projHierarchy, _ = self.backend.db.getHierarchy(projID)
+        projHierarchy, _ = self.backend.db.getHierarchy(projID, allItems=True)
         count = len(list(PreOrderIter(projHierarchy)))
         report += [updateEntryLocal(i, mode, callback, idx, count) for idx, i in enumerate(PreOrderIter(projHierarchy))]
+      unassigned = list(self.docID2elabID.keys() - {i[0] for i in report})             # items without project
+      report += [updateEntryLocal(Node(i, id=i), mode, callback, idx, len(unassigned)) for idx, i in enumerate(unassigned)]
       if progressCallback is not None:
         progressCallback('append', 'Done\n#### Sync missing items\nStart...')
       report += self.syncMissingEntries(mode, callback, progressCallback)
@@ -212,19 +214,11 @@ class Pasta2Elab:
 
 
   def syncDocTypes(self) -> bool:
-    """ Synchronize document types between client and server
-    - save data hierarchy to the project group on the server; local data hierarchy always wins
+    """ Save data hierarchy to the project group on the server; local data hierarchy always wins
 
     Returns:
       bool: success; fails if the project group is archived or not writable
     """
-    docTypesElab  = {i['title']:i['id'] for i in self.api.readEntry('items_types')}
-    docTypesPasta = {i.capitalize() for i in self.backend.db.dataHierarchy('','') if not i.startswith('x')} | \
-                    {'Default','Folder','Project','ProjectGroup'}
-    missingDocTypes = docTypesPasta.difference({'Measurement'}|docTypesElab.keys())
-    for docType in missingDocTypes:                            # do not create measurements, use 'experiments'
-      self.api.touchEntry('items_types', {'title': docType})
-    # sync data-hierarchy
     self.backend.db.cursor.execute(f"SELECT {', '.join(DOC_TYPES)} FROM docTypes")
     docTypes = [dict(zip(DOC_TYPES, row)) for row in self.backend.db.cursor.fetchall()]
     schema = []
@@ -246,27 +240,26 @@ class Pasta2Elab:
     configRemote = self.backend.configuration['projectGroups'][self.projectGroup]['remote']['config']
     # set default read/write access rules
     self.readWriteAccess =  {'canwrite':configRemote['canWrite'], 'canread':configRemote['canRead']}
-    elabTypes = {i['title'].lower():i['id'] for i in self.api.readEntry('items_types')}  |  {'measurement':-1}
-    elabTypes |= {'x0':elabTypes.pop('project'), 'x1':elabTypes.pop('folder'), '-':elabTypes.pop('default')}
-    def getNewEntry(elabType:str) -> int:
-      """Create a remote eLabFTW entry and link it to the current project group
+    def getNewEntry(docID:str, isMeasurement:bool) -> int:
+      """Create a remote eLabFTW entry, link it to the current project group, and save its ID immediately
       Args:
-        elabType (str): eLabFTW category used to choose an item or experiment entry
+        docID (str): local document ID
+        isMeasurement (bool): measurements become experiments, all others resources
       Returns:
         int: ID assigned to the newly created remote entry
       """
-      urlSuffix = 'items'                  if int(elabType)>0 else 'experiments'
-      content   = {'category_id':elabType} | self.readWriteAccess
-      elabID    = self.api.touchEntry(urlSuffix, content)
+      urlSuffix = 'experiments' if isMeasurement else 'items'
+      elabID    = self.api.touchEntry(urlSuffix, self.readWriteAccess)
       self.api.createLink(urlSuffix, elabID, 'items', self.elabProjGroupID)
       self.elabProjectGroupData = {}
+      self.backend.db.cursor.execute('UPDATE main SET externalId=? WHERE id=?', (elabID, docID))
+      self.backend.db.connection.commit()               # save now: a later crash must not orphan this entry
       return elabID
     self.backend.db.cursor.execute('SELECT id, type, externalId FROM main')
-    self.docID2elabID = {i[0]:((i[2],i[1].split('/')[0]=='measurement') if i[2] else (getNewEntry(elabTypes[i[1].split('/')[0]]),i[1].split('/')[0]=='measurement'))
-                    for i in self.backend.db.cursor.fetchall()}
-    # save to sqlite
-    self.backend.db.cursor.executemany('UPDATE main SET id=?, externalId=? WHERE id=?', [(k,v[0],k) for k, v in self.docID2elabID.items()])
-    self.backend.db.connection.commit()
+    self.docID2elabID = {}
+    for docID, docType, externalId in self.backend.db.cursor.fetchall():
+      isMeasurement = docType.split('/')[0]=='measurement'
+      self.docID2elabID[docID] = (externalId or getNewEntry(docID, isMeasurement), isMeasurement)
     return
 
 
@@ -594,9 +587,11 @@ class Pasta2Elab:
     tags       =doc.pop('tags')
     ratings    = [i[1] for i in tags if i.startswith('_')]
     tags       = [i for i in tags if not re.match(r'^_\d$', i)]
+    itemType   = [{'x0':'project', 'x1':'folder'}.get(doc['type'][0], doc['type'][0])] + doc['type'][1:]
     doc        = {k:v for k,v in doc.items() if k not in {'id','user','client','externalId','type','gui','branch','dataHash','extractorHash','qrCodes'}}
     metadata = {'metaVendor': doc.pop('metaVendor') if 'metaVendor' in doc else {}}
     metadata['metaUser']    = doc.pop('metaUser')   if 'metaUser' in doc else {}
+    metadata['extra_fields']= {'itemType': {'type':'text', 'value':'/'.join(itemType)}}
     if doc:
       doc.pop('dateSync')
       metadata |= {'__':doc}

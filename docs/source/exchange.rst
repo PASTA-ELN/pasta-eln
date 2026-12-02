@@ -38,6 +38,15 @@ Pasta-ELN installations share data through a project group (called storage block
 
 **Data hierarchy**: every synchronization saves the local data hierarchy (item types and their properties) in the metadata of the project group; the local data hierarchy always overwrites the server copy. To use the data hierarchy of the server, for example on a new installation, click the download button next to the storage block. This replaces the local data hierarchy after a confirmation. Manual edits of the server copy are validated; invalid copies are ignored and overwritten during the next synchronization.
 
+**Synchronized items**: all items of the project group are synchronized, including hidden items and items without a project.
+
+**Finding items in elabFTW**: measurements become experiments; all other items become resources without a category. Pasta-ELN does not use elabFTW categories or templates; templates created by earlier versions can be deleted. Each entry carries its item type in the custom field *itemType*, e.g. ``sample/rectangle``, ``project`` or ``folder``. To filter, enter in the elabFTW search bar:
+
+* ``extrafield:itemType:sample`` finds all entries of item type *sample* without subtype
+* ``extrafield:itemType:sample%`` finds *sample* and all its subtypes, e.g. ``sample/rectangle``
+
+``%`` matches any number of characters and ``_`` exactly one character; to search for a literal ``_``, write ``\_``.
+
 .. _dataverse1:
 
 Dataverse Repository

@@ -297,6 +297,7 @@ class ProjectGroup(QDialog):
           self.serverPG = {(i['title'],i['id'],i['canread'],i['canwrite']) for i in response}
           self.serverProjectGroupLabel.clear()
           self.serverProjectGroupLabel.addItems([i[0] for i in self.serverPG])
+          self.projectGroupTested = False
         else:
           self.row4Button2.setTestResult(False)
           showMessage(self, 'Configuration error', 'Wrong API key')
@@ -409,6 +410,12 @@ class ProjectGroup(QDialog):
       self.apiKeyLabel.setText('--- API key hidden ---')
     else:
       self.apiKeyLabel.setText('')
+    remoteConfig = config['remote'].get('config', {})
+    self.serverPG = {(remoteConfig['title'], remoteConfig['id'], remoteConfig['canRead'], remoteConfig['canWrite'])} \
+                    if remoteConfig else set()
+    self.serverProjectGroupLabel.clear()
+    self.serverProjectGroupLabel.addItems([i[0] for i in self.serverPG])
+    self.projectGroupTested = bool(remoteConfig)
     return
 
 

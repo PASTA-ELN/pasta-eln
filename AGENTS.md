@@ -58,6 +58,15 @@ For coverage-guided iteration, use `python -c "import releaseVersion; raise Syst
 - Keep substantial widgets focused and colocated; create a custom widget when warranted. Define/configure widgets, assemble layouts, connect signals, then run immediate code in `__init__`. Make runtime changes in `paint`.
 - Interactive hosts inherit `ui.widget.Widget` and implement `execute`; command buttons use `ui.widget.Button` roles. Use enums for actions and keep intrinsic data on the component; attach typed payloads only for unrecoverable target data.
 
+## eLabFTW Synchronization
+
+- Each user defines their own docTypes; nothing about docTypes is shared across users or the eLabFTW team. The data hierarchy is saved in the metadata of the user's storage block (a resource of the admin-created category `ProjectGroup`); the local hierarchy always wins.
+- Measurements become experiments; all other items become resources. Pasta does not use eLabFTW templates or categories: do not create, read, or assign them.
+- Each entry carries its docType in `metadata.extra_fields.itemType` (e.g. `sample/rectangle`; `x0` -> `project`, `x1` -> `folder`), so users can filter with `extrafield:itemType:sample%`. Pasta writes it and never reads it back.
+- The whole project group is synchronized, including hidden items and items without a project.
+- Save each new eLabFTW ID to SQLite right after creating the server entry, so an interrupted sync leaves no orphaned "Untitled" entries.
+- Verify eLabFTW API behaviour against the server version's `apidoc/v2/openapi.yaml` or a test server; list reads depend on the user's `limit`/`scope` preferences unless set explicitly.
+
 ## GitHub Issues
 
 The authoritative issue set is GitHub Issues plus the **Repository maintenance items** in `README.md`; record actionable findings in the appropriate place. For issue writes, use authenticated `gh` if the connector cannot write: check `gh auth status`, preserve real line breaks, and remove labels with `gh issue edit <number> --remove-label "<exact label>"` followed by verification.
