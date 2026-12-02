@@ -431,7 +431,7 @@ class BackendWorker(QObject):
             if data['recipe']:
               doc['type'] = data['recipe'].split('/')
             oldDocType = doc['type']
-            doc['type'] = ['']                                        # Allow extractor to determine new docType
+            doc['type'] = doc['type'] if data['recipe'] else ['']    # no recipe: extractor determines docType
             if doc['branch'][0]['path'].startswith('http'):
               path = Path(doc['branch'][0]['path'])
             else:
