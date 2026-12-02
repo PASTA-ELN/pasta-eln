@@ -290,12 +290,13 @@ class ProjectGroup(QDialog):
           # success
           self.changeButtonOnTest(True, self.row4Button2)
           self.elabApi   = ElabFTWApi(url, config['remote']['key'])
-          response = self.elabApi.readEntry('items?q=category%3AProjectGroup&archived=on')
+          response = self.elabApi.readEntry('items?q=category%3AProjectGroup&state=1,2&scope=3&limit=9999')
           if not response:
             showMessage(self, 'Configuration error', 'Please ask your database admin to add your project group or groups.')
           self.serverPG = {(i['title'],i['id'],i['canread'],i['canwrite']) for i in response}
           self.serverProjectGroupLabel.clear()
           self.serverProjectGroupLabel.addItems([i[0] for i in self.serverPG])
+          self.projectGroupTested = False
         else:
           self.changeButtonOnTest(False, self.row4Button2, 'Wrong API key')
       except Exception:
@@ -404,6 +405,12 @@ class ProjectGroup(QDialog):
       self.apiKeyLabel.setText('--- API key hidden ---')
     else:
       self.apiKeyLabel.setText('')
+    remoteConfig = config['remote'].get('config', {})
+    self.serverPG = {(remoteConfig['title'], remoteConfig['id'], remoteConfig['canRead'], remoteConfig['canWrite'])} \
+                    if remoteConfig else set()
+    self.serverProjectGroupLabel.clear()
+    self.serverProjectGroupLabel.addItems([i[0] for i in self.serverPG])
+    self.projectGroupTested = bool(remoteConfig)
     return
 
 

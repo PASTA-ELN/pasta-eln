@@ -202,7 +202,9 @@ class BackendWorker(QObject):
       doc.update(data['doc'])
       doc = cast(dict[str, Any], flatten(doc, True))
       self.backend.editData(doc)
-      self.beSendDoc.emit(self.backend.db.getDoc(data['doc']['id']))            # send updated doc back to GUI
+      doc = self.backend.db.getDoc(data['doc']['id'])
+      expandDocID2tupleInDict(doc, self.backend.db)
+      self.beSendDoc.emit(doc)                                                  # send updated doc back to GUI
 
     elif task is Task.MOVE_LEAVES and set(data.keys())=={'docID','stackOld','stackNew','childOld','childNew'}:
       verbose = False                                                                 # Convenient for testing
@@ -433,7 +435,7 @@ class BackendWorker(QObject):
           if data['recipe']:
             doc['type'] = data['recipe'].split('/')
           oldDocType = doc['type']
-          doc['type'] = ['']                                        # Allow extractor to determine new docType
+          doc['type'] = doc['type'] if data['recipe'] else ['']      # no recipe: extractor determines docType
           if doc['branch'][0]['path'].startswith('http'):
             path = Path(doc['branch'][0]['path'])
           else:
@@ -499,7 +501,9 @@ class BackendWorker(QObject):
         print('**ERROR unknown task command', task)
       if  task['type']=='one' and 'UPDATE properties' in task['cmd'] and 'id' in task['cmd']:#send from form during key-change
         docID = task['cmd'].split("id='")[1].split("'")[0]
-        self.beSendDoc.emit(self.backend.db.getDoc(docID))                      # send updated doc back to GUI
+        doc = self.backend.db.getDoc(docID)
+        expandDocID2tupleInDict(doc, self.backend.db)
+        self.beSendDoc.emit(doc)                                                # send updated doc back to GUI
     self.backend.db.connection.commit()
 
 

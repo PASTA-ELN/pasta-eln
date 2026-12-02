@@ -1102,7 +1102,7 @@ class SqlLiteDB:
                                                (docID,)))
       if not all(k.startswith('x-') for k in stack.split('/')[:-1]):
         reply+= check('error', f'Some parents of {item} are not folders: {stack} [dch03]')
-      if any(len(i)==0 for i in stack) and not docType.startswith('x0'):                    #if no inheritance
+      if '/' not in stack and not docType.startswith('x0'):                                 #if no inheritance
         if docType.startswith(('measurement','x')):
           reply+= check('warning', f'{item} has no parent [dch07]')
         elif not minimal:
