@@ -472,9 +472,9 @@ if __name__=='__main__':
   runSourceVerification()
   createRequirementsFile()
   versionLevel = 2 if len(sys.argv)==1 else int(sys.argv[1])
-  #test if on main branch
+  #test if on main branch or a maintenance branch (e.g. v3.3.x)
   resultMain = subprocess.run(['git','status'], capture_output=True, check=False)
-  if resultMain.stdout.decode('utf-8').strip().startswith('On branch main\n'):
+  if re.match(r'On branch (main|v\d+\.\d+\.x)\n', resultMain.stdout.decode('utf-8').strip()):
     #do update
     print("""You should have done before as ~12 issues are closed in current milestone:
 - 'git checkout main'
@@ -492,4 +492,4 @@ if __name__=='__main__':
     else:
       print('Aborted: no new version created.')
   else:
-    print('You have to be on main branch to continue.')
+    print('You have to be on main or a maintenance branch (e.g. v3.3.x) to continue.')
