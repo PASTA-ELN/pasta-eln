@@ -69,9 +69,7 @@ class ElabFTWApi:
     response = self.session.post(self.url+entryType, json={} if content is None else content, **self.param)
     if response.status_code == 201:
       return int(response.headers['Location'].split('/')[-1])
-    if response.status_code == 400:
-      logging.error("Occurred in touch of url '%s': %s",entryType, response.json()['description'], exc_info=True)
-    return -1
+    raise ConnectionError(f"Cannot create entry in '{entryType}': {response.status_code} {response.text}")
 
 
   def readEntry(self, entryType:str, identifier:int=-1) -> list[dict[str,Any]]:
