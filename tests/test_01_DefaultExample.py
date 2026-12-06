@@ -2,6 +2,7 @@
 """TEST using the FULL set of python-requirements: create the default example that all installations create and verify it thoroughly """
 import logging
 import unittest
+from pathlib import Path
 from pasta_eln.backend_worker.backend import Backend
 from pasta_eln.configuration_file import getConfiguration
 from pasta_eln.installation_tools import exampleData
@@ -32,6 +33,8 @@ class TestStringMethods(unittest.TestCase):
     # Intended: ``research`` is the temporary, hard-coded test project-group label
     # force=True intentionally replaces that group's storage; it must be configured as
     # disposable test data for this checkout
+    configuration, _ = getConfiguration()  # remove DB first: an outdated one makes exampleData() fail
+    (Path(configuration['projectGroups']['research']['local']['path'])/'pastaELN.db').unlink(missing_ok=True)
     exampleData(True, None, 'research', '')
     self.be = Backend('research')
     output = self.be.output('x0')
