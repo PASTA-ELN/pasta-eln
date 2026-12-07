@@ -135,7 +135,7 @@ class ElabFTWApi:
     Returns:
       bool: success of operation
     """
-    response = self.session.delete(f'{self.url}{entryType}/{identifier}', **self.param)
+    response = self.session.delete(f'{self.url}{entryType}/{identifier}', **(self.param|{'timeout':60}))
     if response.status_code == 204:
       return True
     logging.error('Occurred in delete of url %s', entryType, exc_info=True)
@@ -225,7 +225,8 @@ class ElabFTWApi:
     Returns:
       bool: success of operation
     """
-    response = self.session.delete(f'{self.url}{entryType}/{identifier}/uploads/{uploadID}', **self.param)
+    response = self.session.delete(f'{self.url}{entryType}/{identifier}/uploads/{uploadID}',
+                                   **(self.param|{'timeout':60}))
     if response.status_code == 204:
       return True
     logging.error('occurred in upload delete of url %s/%s/uploads/%s',entryType,identifier,uploadID, exc_info=True)
