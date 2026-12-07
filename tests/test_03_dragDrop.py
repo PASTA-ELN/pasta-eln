@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """TEST the project view: drag drop randomly items around """
-import logging, random
+import logging, random, tempfile
+from pathlib import Path
 from anytree import PreOrderIter
 from PySide6.QtCore import QModelIndex, QObject, Signal       # pylint: disable=no-name-in-module
 from pasta_eln.ui.project.project import Project
@@ -28,8 +29,11 @@ def test_simple(qtbot, caplog, request):
 
   choices = random.choices(range(100), k=16)
   # choices =
-  print(f'Current choice: [{",".join([str(i) for i in choices])}]')
-  verify(qtbot, comm, projID, -1)
+  choiceString = f'test_03 choices = [{",".join([str(i) for i in choices])}]'
+  if (Path(tempfile.gettempdir())/'choices_test_02.txt').exists():      # test_03 continues on test_02's state
+    choiceString += '; ' + (Path(tempfile.gettempdir())/'choices_test_02.txt').read_text()
+  print(choiceString)
+  verify(qtbot, comm, projID, -1, choiceString)
   # start iteration
   for epoch in range(4):
     print(f'{"*"*40}\nStart drag-drop {epoch}\n{"*"*40}')
@@ -61,17 +65,17 @@ def test_simple(qtbot, caplog, request):
     targetChildRow   = validChoices[choices.pop(0)%len(validChoices)]
     print('  ',sourceItem.data(),'->\n  ', targetParent.data(),'   child', targetChildRow)
     targetParent.setChild(targetChildRow, sourceItem)
-    verify(qtbot, comm, projID, epoch)
+    verify(qtbot, comm, projID, epoch, choiceString)
 
   # close everything
   print(f'{"*"*40}\nEND TEST 03\n{"*"*40}')
 
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
-  assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}"
+  assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}; {choiceString}"
   return
 
 
-def verify(qtbot, comm, projID, epoch): # Output hierarchy and verify DB
+def verify(qtbot, comm, projID, epoch, choiceString): # Output hierarchy and verify DB
   hierarchy, _ = waitForWorker(qtbot, comm.backendThread.worker.beSendHierarchy,
                                lambda: comm.uiRequestHierarchy.emit(projID, True))
   print(f'{"*"*40}\nHierarchy after drag-drop {epoch}\n{"*"*40}')
@@ -84,5 +88,5 @@ def verify(qtbot, comm, projID, epoch): # Output hierarchy and verify DB
   print(f'{"*"*40}\nCheckDB after drag-drop {epoch}\n{"*"*40}')
   print(output)
   output = '\n'.join(output.split('\n')[8:])
-  assert '**ERROR' not in output, 'Error in checkDB'
+  assert '**ERROR' not in output, f'Error in checkDB; {choiceString}'
   return
