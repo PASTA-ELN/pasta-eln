@@ -588,7 +588,7 @@ class Pasta2Elab:
     ratings    = [i[1] for i in tags if i.startswith('_')]
     tags       = [i for i in tags if not re.match(r'^_\d$', i)]
     itemType   = [{'x0':'project', 'x1':'folder'}.get(doc['type'][0], doc['type'][0])] + doc['type'][1:]
-    doc        = {k:v for k,v in doc.items() if k not in {'id','user','client','externalId','type','gui','branch','dataHash','extractorHash','qrCodes'}}
+    doc        = {k:v for k,v in doc.items() if k not in {'id','user','client','externalId','type','gui','branch','dataHash','extractorHash','qrCodes','_attachments'}}
     metadata = {'metaVendor': doc.pop('metaVendor') if 'metaVendor' in doc else {}}
     metadata['metaUser']    = doc.pop('metaUser')   if 'metaUser' in doc else {}
     metadata['extra_fields']= {'itemType': {'type':'text', 'value':'/'.join(itemType)}}
