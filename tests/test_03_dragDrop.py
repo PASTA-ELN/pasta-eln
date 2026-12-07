@@ -75,7 +75,7 @@ def test_simple(qtbot, caplog, request):
   return
 
 
-def verify(qtbot, comm, projID, epoch, choiceString): # Output hierarchy and verify DB
+def verify(qtbot, comm, projID, epoch, choiceString=''): # Output hierarchy and verify DB
   hierarchy, _ = waitForWorker(qtbot, comm.backendThread.worker.beSendHierarchy,
                                lambda: comm.uiRequestHierarchy.emit(projID, True))
   print(f'{"*"*40}\nHierarchy after drag-drop {epoch}\n{"*"*40}')
