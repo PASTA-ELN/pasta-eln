@@ -4,8 +4,8 @@ import re
 from enum import Enum
 from pathlib import Path
 from typing import Any, Literal, overload
-from PySide6.QtCore import QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QFontMetrics, QShowEvent, Qt
+from PySide6.QtCore import QUrl, Slot
+from PySide6.QtGui import QDesktopServices, QFontMetrics, Qt
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QMessageBox, QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget
 from pasta_eln.backend_worker.worker import Task
 from pasta_eln.constants import SORTED_DB_KEYS
@@ -25,7 +25,6 @@ from pasta_eln.ui.palette import nameColor
 
 class Details(Widget):
   """The right sidebar that shows the details of the currently selected item"""
-  becameVisible = Signal()
   ignoreScanMarker = '.pastaELN_ignore'
 
   def __init__(self, comm: Communicate):
@@ -108,9 +107,6 @@ class Details(Widget):
     self.comm.changeDetails.connect(self.onDetailsChanged)
     self.comm.backendThread.worker.beSendDoc.connect(self.onGetData)
 
-    # CODE
-    self.hide()
-
 
   @Slot(dict)
   def onGetData(self, data: dict[str, Any]) -> None:
@@ -134,7 +130,7 @@ class Details(Widget):
     """
     Fill in the things that change between displaying different items
     """
-    self.show()
+    (self.parentWidget() or self).show()                                             # dock in the main window
     dataHierarchyNode = self.comm.getDataHierarchyNode(self.data['type'])
 
     # HEADER
@@ -399,7 +395,7 @@ class Details(Widget):
     else:
       self.docID = ''
       self.relationshipView.setRootID('')
-      self.hide()
+      (self.parentWidget() or self).hide()                                           # dock in the main window
 
 
   def addAttachment(self, location: str, attachmentID: str, remark: str) -> None:
@@ -411,15 +407,6 @@ class Details(Widget):
     """
     self.comm.uiRequestTask.emit(Task.ADD_ATTACHMENT, {'docID': self.docID, 'location': location,
                                                        'attachmentID': attachmentID, 'remark': remark})
-
-
-  def showEvent(self, event: QShowEvent) -> None:
-    """Notify the containing splitter when the details panel first becomes visible
-    Args:
-      event (QShowEvent): event
-    """
-    super().showEvent(event)
-    self.becameVisible.emit()
 
 
   @Slot()

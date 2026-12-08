@@ -8,9 +8,9 @@ import tempfile
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QByteArray, QEvent, QObject, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QIcon, QKeyEvent, QPixmap
-from PySide6.QtWidgets import QApplication, QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox, QSplitter
+from PySide6.QtWidgets import QApplication, QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox, QWidget
 from pasta_eln import __version__
 from pasta_eln.addons import installPythonPackages, updateAddOnList
 from pasta_eln.backend_worker.worker import Task
@@ -113,14 +113,25 @@ class MainWindow(QMainWindow):
       self.application.installEventFilter(self)
 
     # GUI elements
-    self.splitter = QSplitter(handleWidth=3)
-    self.setCentralWidget(self.splitter)                                # Set the central widget of the Window
+    # Project and table views in the center; sidebar and Details as fixed docks to allow docking next to them
     self.body = Body(self.comm)                                                        # body with information
+    self.setCentralWidget(self.body)
     self.sidebar = ProjectSidebar(self.comm)                                            # sidebar with buttons
-    self.splitter.addWidget(self.sidebar)
-    self.splitter.addWidget(self.body)
-    self.splitter.splitterMoved.connect(self.onMainSplitterMoved)
-    self.body.splitter.splitterMoved.connect(self.onDetailsSplitterMoved)
+    for corner, area in ((Qt.Corner.TopLeftCorner,     Qt.DockWidgetArea.LeftDockWidgetArea),
+                         (Qt.Corner.BottomLeftCorner,  Qt.DockWidgetArea.LeftDockWidgetArea),
+                         (Qt.Corner.TopRightCorner,    Qt.DockWidgetArea.RightDockWidgetArea),
+                         (Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)):
+      self.setCorner(corner, area)                                       # sidebar and Details use full height
+    fixedDocks = []
+    for name, widget, area in (('sidebarDock', self.sidebar,       Qt.DockWidgetArea.LeftDockWidgetArea),
+                               ('detailsDock', self.body.detailsW, Qt.DockWidgetArea.RightDockWidgetArea)):
+      dock = QDockWidget(self)
+      dock.setObjectName(name)
+      dock.setWidget(widget)
+      dock.setTitleBarWidget(QWidget())                                       # no title bar: no drag and drop
+      dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+      self.addDockWidget(area, dock)
+      fixedDocks.append(dock)
     # Lab companion: only if configured by hand and the provider package is installed
     llmConfiguration = self.comm.configuration.get('llm', {})
     if llmConfiguration.get('model') and llmConfiguration.get('provider') in ('anthropic', 'openai') \
@@ -133,11 +144,14 @@ class MainWindow(QMainWindow):
       helpMenu.addAction(self.labCompanionDock.toggleViewAction())
 
     self.paint()
-    def _resizeSplitter() -> None:
-      """Restore the sidebar width from the GUI configuration"""
-      sidebarWidth = self.comm.configuration['uiState']['sidebarWidth']
-      self.splitter.setSizes([sidebarWidth, self.splitter.width() - sidebarWidth])
-    QTimer.singleShot(0, _resizeSplitter)
+    def _restoreDocks() -> None:
+      """Restore dock sizes and positions from the GUI configuration"""
+      if dockState:= self.comm.configuration['uiState']['dockState']:
+        self.restoreState(QByteArray.fromBase64(dockState.encode()))
+      else:
+        self.resizeDocks(fixedDocks, [280, 360], Qt.Orientation.Horizontal)
+      fixedDocks[1].hide()                                                       # Details: shown on selection
+    QTimer.singleShot(0, _restoreDocks)
 
 
   @Slot(str)
@@ -159,17 +173,6 @@ class MainWindow(QMainWindow):
     return
 
 
-  def onMainSplitterMoved(self, _position: int, _index: int) -> None:
-    """Persist the global sidebar width after it is resized
-    """
-    self.comm.saveUIState(sidebarWidth=self.splitter.sizes()[0])
-
-
-  def onDetailsSplitterMoved(self, _position: int, _index: int) -> None:
-    """Persist the global details-pane width after it is resized """
-    self.comm.saveUIState(detailsWidth=self.body.splitter.sizes()[1])
-
-
   def paintProjectActions(self) -> None:
     """Enable project-scoped menu actions only when a project is open"""
     for projectAction in self.projectActions:
@@ -185,6 +188,8 @@ class MainWindow(QMainWindow):
     """
     if self.application is not None:
       self.application.removeEventFilter(self)
+    if self.comm.configuration:
+      self.comm.saveUIState(dockState=bytes(self.saveState().toBase64().data()).decode())
     if self.comm and hasattr(self.comm, 'backendThread') and self.comm.backendThread:
       self.comm.shutdownBackendThread()
     event.accept()

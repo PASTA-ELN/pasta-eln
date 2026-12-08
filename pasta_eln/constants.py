@@ -112,8 +112,7 @@ defaultUIState: dict[str, Any] = {
   'showHiddenProjectTreeItems': True,
   'showDetailsAll': False,
   'showProjectDetails': True,
-  'sidebarWidth': 280,
-  'detailsWidth': 360,
+  'dockState': '',
 }
 
 defaultScanExcludePatterns = ['.*', 'trash_*', 'venv', 'env', '__pycache__', 'node_modules', 'dist', 'build',

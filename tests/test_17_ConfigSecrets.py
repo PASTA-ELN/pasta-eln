@@ -156,7 +156,7 @@ class TestConfigSecrets(unittest.TestCase):
     self.assertNotIn('maxTableColumnWidth', migrated['GUI'])
     self.assertNotIn('imageWidthProject', migrated['GUI'])
     self.assertEqual(migrated['GUI']['projectItemHeight'], 300)
-    self.assertEqual(migrated['uiState']['detailsWidth'], 360)
+    self.assertEqual(migrated['uiState']['dockState'], '')
 
 
   def test_invalid_ciphertext_and_keyring_errors_raise(self) -> None:

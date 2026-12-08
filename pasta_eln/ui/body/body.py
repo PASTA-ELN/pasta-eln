@@ -5,7 +5,7 @@ Manages the TabBar to switch between Project-Tree-View and DocType-Tables
 import qtawesome
 from PySide6.QtCore import QSize, Slot
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QSplitter, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 from pasta_eln.ui.body.tabBar import ProjectTabBar
 from pasta_eln.ui.details.context import DetailContext
 from pasta_eln.ui.details.details import Details
@@ -45,18 +45,12 @@ class Body(QWidget):
       margin: 0px;
     }}
     """)
-    # Splitter (for Tabwidget and Details)
-    self.detailsW = Details(self.comm)     # Details (right sidebar, displaying the details of a single entry)
-    self.splitter = QSplitter(handleWidth=3)
-    self.splitter.addWidget(self.tabWidget)
-    self.splitter.setStretchFactor(0, 3)
-    self.splitter.addWidget(self.detailsW)
-    self.splitter.setStretchFactor(1, 1)
+    self.detailsW = Details(self.comm)                      # Details: main window places it in the right dock
 
     # Layout
     self.mainLayout = QVBoxLayout()
     self.mainLayout.setContentsMargins(0, 0, 0, 0)
-    self.mainLayout.addWidget(self.splitter)
+    self.mainLayout.addWidget(self.tabWidget)
     self.setLayout(self.mainLayout)
 
     # Signals
@@ -64,7 +58,6 @@ class Body(QWidget):
     self.comm.changeProject.connect(self.onChangeProject)
     self.comm.changeTable.connect(self.onChangeTable)
     self.tabWidget.currentChanged.connect(self.onTabChanged)
-    self.detailsW.becameVisible.connect(self.resizeDetailsSplitter)
 
 
   @Slot()
@@ -124,13 +117,6 @@ class Body(QWidget):
       tabIcon.addPixmap(unselectedIcon.pixmap(QSize(64, 64), mode), mode, QIcon.State.Off)
       tabIcon.addPixmap(selectedIcon.pixmap(QSize(64, 64), mode), mode, QIcon.State.On)
     return tabIcon
-
-
-  @Slot()
-  def resizeDetailsSplitter(self) -> None:
-    """Set the details sidebar to the configured width after it becomes visible"""
-    detailsWidth = int(self.comm.configuration['uiState']['detailsWidth'])
-    self.splitter.setSizes([self.splitter.width() - detailsWidth, detailsWidth])
 
 
   @Slot(str, str)
