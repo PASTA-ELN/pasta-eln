@@ -312,19 +312,17 @@ class SqlLiteDB:
     cursor.execute('SELECT id, name, type FROM main')
     nodes = [{'id': row['id'], 'name': row['name'], 'type': row['type'].split('/')[0]} for row in cursor.fetchall()]
     nodeIDs = {node['id'] for node in nodes}
-    edges: list[dict[str, str]] = []
-    cursor.execute('SELECT id, stack FROM branches')
+    edges: set[tuple[str, str, str]] = set()
+    cursor.execute('SELECT stack FROM branches')
     for row in cursor.fetchall():
-      chain = [item for item in row['stack'].split('/') if item] + [row['id']]
-      edges.extend({'source': parent, 'target': child, 'kind': 'hierarchy'}
-                   for parent, child in zip(chain, chain[1:]) if parent in nodeIDs and child in nodeIDs)
+      chain = row['stack'].split('/')                                      # stack ends with the item's own id
+      if len(chain) > 1 and chain[-2] in nodeIDs and chain[-1] in nodeIDs:
+        edges.add((chain[-2], chain[-1], 'hierarchy'))
     cursor.execute('SELECT id, value FROM properties')
-    edges.extend({'source': row['id'], 'target': row['value'], 'kind': 'link'}
-                 for row in cursor.fetchall() if isDocID(row['value']) and row['value'] in nodeIDs)
-    projectIDs = [node['id'] for node in nodes if node['type'] == 'x0']
-    nodes.insert(0, {'id': '__project_group__', 'name': self.basePath.name or 'Project group', 'type': 'group'})
-    edges.extend({'source': '__project_group__', 'target': projectID, 'kind': 'hierarchy'} for projectID in projectIDs)
-    return {'nodes': nodes, 'edges': edges}
+    edges.update((row['id'], row['value'], 'link') for row in cursor.fetchall()
+                 if isDocID(row['value']) and row['value'] in nodeIDs and row['value'] != row['id'])
+    return {'nodes': nodes, 'edges': [{'source': source, 'target': target, 'kind': kind}
+                                      for source, target, kind in sorted(edges)]}
 
 
   def saveDoc(self, doc:dict[str,Any]) -> dict[str,Any]:

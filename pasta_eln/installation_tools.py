@@ -472,10 +472,7 @@ def testDataFolder(basePath:Path) -> list[str]:
 
 def hardRestart() -> None:
   """Restart the installed or development application"""
-  try:
-    os.execv('pastaELN', [''])
-  except OSError:                                                                 # not installed: development
-    os.execv(sys.executable, [sys.executable, '-m', 'pasta_eln.gui'])
+  os.execv(sys.executable, [sys.executable, '-m', 'pasta_eln.gui'])
 
 
 # called by python3 -m pasta_eln.installTools

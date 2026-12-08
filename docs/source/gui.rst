@@ -92,6 +92,7 @@ Advanced users can prevent a folder and its contents from being processed by
 the project scanner. Select the folder, open **Details > Actions**, and choose
 **Exclude folder from scans**. PASTA-ELN creates a marker file named
 ``.pastaELN_ignore`` in that folder. The marker affects future scans only.
+The title in the Details pane shows ⊘ while the folder is excluded.
 Entries already present in the database
 are retained while the folder is excluded.
 

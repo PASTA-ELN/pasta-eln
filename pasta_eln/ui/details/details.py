@@ -146,21 +146,23 @@ class Details(Widget):
       else:
         name = self.data['name'].casefold()
         differs = all(re.sub(r'^\d{3}_', '', filename).casefold() != name for filename in filenames)
-    tooltip = ''
+    sourcePath = self.sourcePath()
+    excluded = (self.data['type'][0].startswith('x') and sourcePath is not None
+                and (sourcePath / self.ignoreScanMarker).is_file())
+    tooltip = 'Folder is excluded from scans.\n\n' if excluded else ''
     if len(self.data['branch']) > 1:
-      tooltip = f"Item is stored in {len(self.data['branch'])} locations. Metadata, tags, comments, and preview are shared.\n\n"
-    if differs or len(self.data['branch']) > 1:
-      if filenames:
-        tooltip += 'The local filenames are:\n' + '\n'.join(filenames)
-      self.titleLabel.setToolTip(f'<span style="font-size: 11pt;">{tooltip}</span>')
-    else:
-      self.titleLabel.setToolTip('')
+      tooltip += f"Item is stored in {len(self.data['branch'])} locations. Metadata, tags, comments, and preview are shared.\n\n"
+    if (differs or len(self.data['branch']) > 1) and filenames:
+      tooltip += 'The local filenames are:\n' + '\n'.join(filenames)
+    self.titleLabel.setToolTip(f'<span style="font-size: 11pt;">{tooltip.strip()}</span>' if tooltip else '')
     # create name that fits into the space by putting ... in the middle
     titleWidth = self.titleLabel.width() or self.width()
     indicatorWidth = QFontMetrics(self.titleLabel.font()).height()
     if differs:
       titleWidth -= indicatorWidth
     if len(self.data['branch']) > 1:
+      titleWidth -= indicatorWidth
+    if excluded:
       titleWidth -= indicatorWidth
     fontMetrics = QFontMetrics(self.titleLabel.font())
     fullTitle = self.data['name']
@@ -172,6 +174,8 @@ class Details(Widget):
       indicators += '<sup><span style="font-size: 24pt;">ℹ</span></sup>'
     if len(self.data['branch']) > 1:
       indicators += '<sup><span style="font-size: 20pt;">⚠</span></sup>'
+    if excluded:
+      indicators += '<sup><span style="font-size: 20pt;">⊘</span></sup>'
     self.titleLabel.setText(title + indicators)
     titleColor = nameColor(self.data.get('tags', []))
     self.titleLabel.setStyleSheet(f'color: {titleColor.name()};' if titleColor else '')
@@ -348,7 +352,7 @@ class Details(Widget):
         markerPath.unlink()
       else:
         markerPath.touch()
-      self.paintActionsMenu()
+      self.paint()
     elif commandType is Command.ADD_ATTACHMENT:
       attachments = self.data.get('_attachments', [])
       dialog = AddAttachmentDialog(attachments, self)
@@ -391,6 +395,7 @@ class Details(Widget):
     if context.docID:
       self.docID = context.docID
       self.relationshipView.setRootID(self.docID)
+      self.requestRelationships()
       self.comm.uiRequestDoc.emit(self.docID)
     else:
       self.docID = ''

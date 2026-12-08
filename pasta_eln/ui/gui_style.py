@@ -108,15 +108,13 @@ class CollapsibleSection(QFrame):
   """A titled section whose content can be shown or hidden"""
 
   def __init__(self, title: str, contentWidget: QWidget, *, expanded: bool = True,
-               iconSize: QSize = QSize(16, 16), boldTitle: bool = False,
-               outlined: bool = False) -> None:
+               boldTitle: bool = False, outlined: bool = False) -> None:
     """
 
     Args:
       title (str): title of the section
       contentWidget (QWidget): widget to be shown or hidden
       expanded (bool): whether the section should be expanded by default
-      iconSize (QSize): size of the icon
       boldTitle (bool): whether the title should be bold
       outlined (bool): whether the section should be outlined
     """
@@ -129,7 +127,7 @@ class CollapsibleSection(QFrame):
     self.toggle.setCheckable(True)
     self.toggle.setAutoDefault(False)
     self.toggle.setFlat(True)
-    self.toggle.setIconSize(iconSize)
+    self.toggle.setIconSize(QSize(32, 32))
     titleStyle = ' font-weight: bold;' if boldTitle else ''
     self.toggle.setStyleSheet(f'text-align: left; border: 0; padding: 6px 0;{titleStyle}')
     self.toggle.clicked.connect(self.setExpanded)
@@ -139,6 +137,7 @@ class CollapsibleSection(QFrame):
     layout.setSpacing(0)
     layout.addWidget(self.toggle)
     layout.addWidget(self.contentWidget)
+    self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
 
     self.setExpanded(expanded)
 
