@@ -1,5 +1,6 @@
 """ Entire config dialog (dialog is blocking the main-window, as opposed to create a new widget-window)"""
 from PySide6.QtWidgets import QDialog, QTabWidget, QVBoxLayout, QWidget
+from ...lab_companion.config import ConfigurationLabCompanion
 from ..gui_communicate import Communicate
 from ..repositories.config import ConfigurationRepositories
 from .add_on_parameter import ConfigurationAddOnParameter
@@ -44,9 +45,12 @@ class Configuration(QDialog):
       'Interface': ConfigurationGUI,
       'Author': ConfigurationAuthors,
       'Repository': ConfigurationRepositories,
+      'Lab companion': ConfigurationLabCompanion,
       'Add-on parameters': ConfigurationAddOnParameter,
       'Setup': ConfigurationSetup
     }
+    if 'develop' not in self.comm.configuration:                                 # lab companion: hidden topic
+      del self.tabClasses['Lab companion']
     for name in self.tabClasses:
       placeholder = QWidget()                                   # Only create empty placeholder tabs initially
       self.placeholders[name] = placeholder

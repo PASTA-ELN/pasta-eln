@@ -133,13 +133,15 @@ class MainWindow(QMainWindow):
       self.addDockWidget(area, dock)
       fixedDocks.append(dock)
     # Lab companion: only if configured by hand and the provider package is installed
-    llmConfiguration = self.comm.configuration.get('llm', {})
-    if llmConfiguration.get('model') and llmConfiguration.get('provider') in ('anthropic', 'openai') \
-        and importlib.util.find_spec(llmConfiguration['provider']):
+    self.labCompanionDock: QDockWidget | None = None
+    llm = self.comm.configuration.get('llm', {})
+    llmProfile = llm.get('profiles', {}).get(llm.get('active', ''), {})
+    if llmProfile.get('model') and llmProfile.get('provider') in ('anthropic', 'openai') \
+        and importlib.util.find_spec(llmProfile['provider']):
       from pasta_eln.lab_companion.main import LabCompanion
-      self.labCompanionDock = QDockWidget('Lab companion', self)
+      self.labCompanionDock = QDockWidget(f"Lab companion ({llm['active']})", self)
       self.labCompanionDock.setObjectName('labCompanionDock')
-      self.labCompanionDock.setWidget(LabCompanion(self.comm, llmConfiguration))
+      self.labCompanionDock.setWidget(LabCompanion(self.comm))
       self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.labCompanionDock)
       helpMenu.addAction(self.labCompanionDock.toggleViewAction())
 
@@ -307,6 +309,8 @@ class MainWindow(QMainWindow):
     elif commandType is Command.CONFIG:
       dialogC = Configuration(self.comm)
       dialogC.exec()
+      if self.labCompanionDock is not None:                                 # profile switched without restart
+        self.labCompanionDock.setWindowTitle(f"Lab companion ({self.comm.configuration['llm']['active'] or 'off'})")
     # remainder
     elif commandType is Command.WEBSITE:
       QDesktopServices.openUrl(QUrl('https://pasta-eln.github.io/pasta-eln/'))

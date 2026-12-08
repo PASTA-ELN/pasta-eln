@@ -1,7 +1,7 @@
 """Lab companion: ask an LLM about the item last shown in Details
 
-Only created when the configuration has an 'llm' section and the provider package is installed;
-the API key is read by the provider package from ANTHROPIC_API_KEY / OPENAI_API_KEY
+Only created when the configuration has an active LLM profile and its provider package is installed;
+without an API key in the profile, the provider package reads ANTHROPIC_API_KEY / OPENAI_API_KEY
 """
 import json
 from collections.abc import Callable
@@ -26,16 +26,14 @@ class Command(Enum):
 class LabCompanion(Widget):
   """Ask an LLM a question about the item last shown in Details"""
 
-  def __init__(self, comm: Communicate, configuration: dict[str, str]):
+  def __init__(self, comm: Communicate):
     """Initialize the lab companion
 
     Args:
       comm (Communicate): Shared communication object
-      configuration (dict): 'llm' section of the configuration: provider, model, optional baseURL
     """
     super().__init__()
     self.comm = comm
-    self.configuration = configuration
     self.docID = ''
     self.doc: dict[str, Any] = {}
     self.worker: Worker | None = None
@@ -119,8 +117,13 @@ class LabCompanion(Widget):
     # =========================================================================================
     doc = {key: value for key, value in self.doc.items() if key != 'image'}
     userText = f'Item:\n{json.dumps(doc, default=str)}\n\nQuestion:\n{question}'
-    provider, model = self.configuration['provider'], self.configuration['model']
-    baseURL = self.configuration.get('baseURL') or None
+    llm = self.comm.configuration.get('llm', {})
+    profile = llm.get('profiles', {}).get(llm.get('active', ''), {})       # read on each question: switchable
+    if not profile.get('model'):
+      self.answer.setPlainText('Select an active profile with a model in the configuration.')
+      return
+    provider, model = profile['provider'], profile['model']
+    baseURL, apiKey = profile.get('baseURL') or None, profile.get('key') or None
 
     def requestAnswer(progress: Callable[[str, str], None]) -> None:
       """Send item and question to the provider; runs in the worker thread
@@ -131,14 +134,14 @@ class LabCompanion(Widget):
       try:
         if provider == 'anthropic':
           import anthropic
-          response = anthropic.Anthropic().messages.create(
+          response = anthropic.Anthropic(api_key=apiKey).messages.create(
             model=model, max_tokens=16000, system=SYSTEM_PROMPT,
             messages=[{'role': 'user', 'content': userText}])
           text = ''.join(block.text for block in response.content if block.type == 'text')
           progress('answer', text or f'No answer (stop reason: {response.stop_reason})')
         else:
           import openai
-          completion = openai.OpenAI(base_url=baseURL).chat.completions.create(
+          completion = openai.OpenAI(api_key=apiKey, base_url=baseURL).chat.completions.create(
             model=model, messages=[{'role': 'system', 'content': SYSTEM_PROMPT},
                                    {'role': 'user', 'content': userText}])
           progress('answer', completion.choices[0].message.content or 'No answer')

@@ -144,6 +144,10 @@ def _secretPaths(configuration:dict[str, Any]) -> list[tuple[tuple[str, ...], st
     for parameterName in parameters:
       path3 = ('addOnParameter', addOnName, parameterName)
       paths.append((path3, json.dumps(path3, ensure_ascii=False, separators=(',', ':'))))
+  for profileName, profile in configuration.get('llm', {}).get('profiles', {}).items():
+    if 'key' in profile:
+      path4 = ('llm', 'profiles', profileName, 'key')
+      paths.append((path4, json.dumps(path4, ensure_ascii=False, separators=(',', ':'))))
   return paths
 
 
