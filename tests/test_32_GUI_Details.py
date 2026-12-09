@@ -79,7 +79,7 @@ def test_advanced_folder_scan_action_toggles_ignore_marker(qtbot, tmp_path):
   folder.mkdir()
   window.docID = 'folder'
   window.data = {'id': 'folder', 'name': 'folder', 'type': ['x1'],
-                 'branch': [{'path': 'unused', 'stack': []}]}
+                 'branch': [{'path': 'unused', 'stack': [], 'child': 0}]}
   window.sourcePath = lambda onlyLocal=True: folder  # type: ignore[method-assign]
 
   comm.configuration['GUI']['detailsLevel'] = 'Default'
