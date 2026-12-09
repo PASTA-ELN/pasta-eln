@@ -7,7 +7,7 @@ from pathlib import Path
 from pasta_eln.backend_worker.backend import Backend
 from pasta_eln.configuration_file import saveConfiguration
 
-from pasta_eln.add_ons.nextcloud_common import readNclink, writeNclink
+from pasta_eln.add_ons.nextcloud_common import NextcloudBrowser, readNclink, writeNclink
 from pasta_eln.add_ons.extractor_nclink import use
 
 class TestNextcloud(unittest.TestCase):
@@ -37,9 +37,9 @@ class TestNextcloud(unittest.TestCase):
     projID1 = list(dfProj['id'])[0]
     backend.changeHierarchy(projID1)
 
-    # 1. Create the pointer from the selected-file information
-    targetFile = {'name':'scratch.png', 'fileId':'1568', 'nextcloudETag': '"b4766562a8467914ce3ce8354946bfa2"',
-                  'nextcloudContentType': 'image/png', 'nextcloudSize': 314033}
+    # 1. Create the pointer from the current server state of the file
+    targetFile = NextcloudBrowser(config).findFile('1568')
+    self.assertEqual(targetFile['name'], 'scratch.png')
     linkPath = writeNclink(backend.cwd, config['instance'], targetFile)  #assemble nclink-path
 
     # 2. Verify only - not in production: Read it back and verify its durable identity.
