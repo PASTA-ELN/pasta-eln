@@ -38,7 +38,7 @@ The following table gives the shortest route to the most common tasks.
    Add a folder,Use **Add subfolder** or the project-tree context menu
    Add an item,Use the project-tree context menu: **Add item**
    Import files,Use **Project > Import file(s)** or drag files onto a folder
-   Scan files,Use the project **More > Scan** menu
+   Scan files,Use the project **More > Scan** menu or **Scan folder** in the project-tree context menu
    Edit metadata,Select an item and choose **Edit** in the Details pane
    Configure data types,Use **Project group > Configure > Item type editor**
    Configure definitions,Use **Project group > Configure > Definitions editor**
@@ -55,6 +55,8 @@ add-ons.
 Files can be imported directly into a selected folder by drag-and-drop. The
 project **Scan** action checks the project directory for files and folders that
 are not yet represented in the database and runs applicable extractors.
+To scan only one folder and its subfolders, right-click it in the project tree
+and select **Scan folder**.
 
 To show additional interface controls, open **Other > Configuration > Interface**
 and set **Interface detail level** to **Advanced**. The default level keeps

@@ -36,7 +36,7 @@ class Task(Enum):
   HIDE_SHOW      = (5 , '')                                        #keys: docID
   SET_GUI        = (6 , '')                                        #keys: docID, gui
   DELETE_DOC     = (7 , '')                                        #keys: docID, stack
-  SCAN           = (8 , 'Scanning disk for new data:')             #keys: docID
+  SCAN           = (8 , 'Scanning disk for new data:')             #keys: docID, folderID
   SEND_TBL_COLUMN= (9 , '')                                        #keys: docType, newList
   EXTRACTOR_TEST = (10, 'Testing extractor:')                      #keys: fileName, style, recipe, saveFig
   EXTRACTOR_RERUN= (11, 'Rerun extractors:')                       #keys: docIDs, recipe
@@ -176,9 +176,10 @@ class BackendWorker(QObject):
         report = self.backend.checkDB(outputStyle=data['style'])
         self.beSendTaskReport.emit(task, report, '', '')
 
-      elif task is Task.SCAN         and set(data.keys())=={'docID'}:
+      elif task is Task.SCAN         and set(data.keys())=={'docID', 'folderID'}:
+        folderPath = Path(self.backend.db.getDoc(data['folderID'])['branch'][0]['path'])
         for _ in range(2):                                                         #scan twice: convert, extract
-          self.backend.scanProject(None, data['docID'])
+          self.backend.scanProject(None, data['docID'], folderPath)
         self.beSendTaskReport.emit(task, 'Scanning finished successfully', '', '')
 
       elif task is Task.ADD_ATTACHMENT and set(data.keys())=={'docID', 'location', 'attachmentID', 'remark'}:

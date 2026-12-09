@@ -17,17 +17,19 @@ reqParameter:dict[str,str] = {}
 class NextcloudDialog(QDialog):
   """Dialog for browsing one Nextcloud account and selecting files."""
 
-  def __init__(self, comm:Any, projectID:str, projectPath:Path, parent:Any=None) -> None:
+  def __init__(self, comm:Any, projectID:str, folderID:str, projectPath:Path, parent:Any=None) -> None:
     """Create the Nextcloud file browser.
     Args:
       comm (Any): PASTA GUI communication object.
       projectID (str): Project receiving the pointers.
+      folderID (str): Folder receiving the pointers.
       projectPath (Path): Project directory.
       parent (Any): Optional Qt parent.
     """
     super().__init__(parent)
     self.comm = comm
     self.projectID = projectID
+    self.folderID = folderID
     self.projectPath = projectPath
     self.credentials = loadConfiguration(comm.basePath/'.nextcloud_credentials.json')
     self.accounts = self.credentials['addOnParameter']['nextcloud']
@@ -103,7 +105,7 @@ class NextcloudDialog(QDialog):
       return
     selected = self.browser.selectFiles(names)
     writeNclinks(self.projectPath, self.instanceBox.currentText(), selected)
-    self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.projectID})               # add pointers to database
+    self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.projectID, 'folderID':self.folderID})
     self.comm.changeProject.emit(self.projectID, '')
     self.accept()
 
@@ -159,4 +161,4 @@ def main(comm:Any, hierStack:str, widget:Any, parameter:dict[str,Any]) -> bool:
   credentialsPath = comm.basePath/'.nextcloud_credentials.json'
   if not credentialsPath.is_file() and not createCredentials(credentialsPath, widget):
     return False
-  return NextcloudDialog(comm, stack[0], targetPath, widget).exec() == QDialog.DialogCode.Accepted
+  return NextcloudDialog(comm, stack[0], stack[-1], targetPath, widget).exec() == QDialog.DialogCode.Accepted

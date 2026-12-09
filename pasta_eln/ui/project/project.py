@@ -247,7 +247,7 @@ class Project(Widget):
     elif commandType is Command.SHOW_IN_DETAILS:
       self.comm.changeDetails.emit(DetailContext(self.projID, origin=DetailOrigin.PROJECT))
     elif commandType is Command.SCAN:
-      self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.projID})
+      self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.projID, 'folderID':self.projID})
       self.comm.changeProject.emit(self.projID,'')
     elif commandType is Command.SHOW_PROJ_DETAILS:
       self.comm.saveUIState(showProjectDetails=not self.comm.configuration['uiState']['showProjectDetails'])

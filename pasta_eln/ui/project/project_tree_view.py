@@ -116,6 +116,7 @@ class TreeView(QTreeView):
       for docType, details in sorted(self.comm.docTypesTitles.items(), key=lambda item: item[1]['title'].casefold()):
         if not docType.startswith(('x', '-')):
           action(details['title'], self, [Command.ADD_ITEM, docType], addItemMenu)
+      action('Scan folder',                        self, [Command.SCAN],           context)
     context.exec(globalPos)
     return
 
@@ -133,6 +134,8 @@ class TreeView(QTreeView):
       self.comm.formDoc.emit({'type': [command[1]], '_hierStack': hierStack})
     elif command[0] is Command.ADD_CHILD:
       self.aParentWidget.addFolderAndEdit(hierStack)
+    elif command[0] is Command.SCAN:
+      self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.aParentWidget.projID, 'folderID':hierStack[-1]})
 
     elif command[0] is Command.ADD_SIBLING:
       self.aParentWidget.addFolderAndEdit(hierStack[:-1])
@@ -294,3 +297,4 @@ class Command(Enum):
   ADD_SIBLING      = 3
   SHOW_DETAILS     = 5
   ADD_ON           = 9
+  SCAN             = 10

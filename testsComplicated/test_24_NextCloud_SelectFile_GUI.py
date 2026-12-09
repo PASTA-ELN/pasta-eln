@@ -75,7 +75,7 @@ def test_nextcloud_dialog_browses_and_writes_multiple_files(qtbot, monkeypatch, 
   backend = SimpleNamespace(db=SimpleNamespace(getDoc=lambda projectID: {'branch':[{'path':'project'}]}))
   comm = SimpleNamespace(basePath=tmp_path, backendThread=SimpleNamespace(worker=SimpleNamespace(backend=backend)),
                          uiRequestTask=SignalSpy(), changeProject=SignalSpy())
-  dialog = project_nextcloud.NextcloudDialog(comm, 'x0-test', projectPath)
+  dialog = project_nextcloud.NextcloudDialog(comm, 'x0-test', 'x0-test', projectPath)
   qtbot.addWidget(dialog)
 
   folderItem = dialog.fileList.item(0)
@@ -86,5 +86,5 @@ def test_nextcloud_dialog_browses_and_writes_multiple_files(qtbot, monkeypatch, 
 
   assert readNclink(projectPath/'a.txt.nclink')['fileId'] == '2'
   assert readNclink(projectPath/'b.txt.nclink')['fileId'] == '3'
-  assert comm.uiRequestTask.calls == [(Task.SCAN, {'docID':'x0-test'})]
+  assert comm.uiRequestTask.calls == [(Task.SCAN, {'docID':'x0-test', 'folderID':'x0-test'})]
   assert comm.changeProject.calls == [('x0-test', '')]

@@ -45,7 +45,7 @@ def test_simple(qtbot, caplog, request):
   shutil.copy(Path(__file__).parent.parent/'pasta_eln'/'Resources'/'Icons'/'pasta512.png',
               comm.basePath/doc['branch'][0]['path'])
   waitForWorker(qtbot, comm.backendThread.worker.beSendTaskReport,
-                lambda: comm.uiRequestTask.emit(Task.SCAN, {'docID':projID}), lambda task, *_: task is Task.SCAN)
+                lambda: comm.uiRequestTask.emit(Task.SCAN, {'docID':projID, 'folderID':projID}), lambda task, *_: task is Task.SCAN)
 
   # move to top: directly in the database: not sure why
   cmd = "UPDATE branches SET child='-1' WHERE path=='PastasExampleProject/pasta512.png'"
