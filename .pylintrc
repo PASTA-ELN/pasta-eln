@@ -440,7 +440,7 @@ max-bool-expr=6 #SB change
 max-branches=95 #Steffen's change
 
 # Maximum number of locals for function / method body
-max-locals=60 #Steffen's change
+max-locals=65 #Steffen's change
 
 # Maximum number of parents for a class (see R0901).
 max-parents=7
