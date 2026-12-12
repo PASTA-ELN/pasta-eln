@@ -9,7 +9,7 @@ artifacts/
 __pycache__
 
 testsComplicated/Data*/
-testsComplicated/OldTests/
+testsComplicated/zz_Archive/
 htmlcov/
 .coverage
 pasta_eln.egg-info/
