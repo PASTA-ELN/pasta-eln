@@ -810,7 +810,8 @@ class SqlLiteDB:
     if viewType=='viewDocType':
       viewColumns = self.dataHierarchy(docType, 'view')
       viewColumns = viewColumns+['id'] if viewColumns and viewColumns != [''] else ['name','tags','comment','id']
-      textSelect = ', '.join([f'main.{i}' for i in viewColumns if i in MAIN_ORDER or i[1:] in MAIN_ORDER])
+      textSelect = ', '.join([f"main.{i.removeprefix('.')}" for i in viewColumns
+                              if i in MAIN_ORDER or i[1:] in MAIN_ORDER])
       cmd = f'SELECT {textSelect}, branches.show FROM main INNER JOIN branches USING(id) WHERE main.type LIKE ?'
       params: list[str] = [f'{docType}%']
       if not allFlag:

@@ -7,7 +7,7 @@ import pandas as pd
 from PySide6.QtCore import QAbstractItemModel, QModelIndex, Slot
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QMessageBox, QTabBar,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
-from ...backend_worker.sqlite import DOC_TYPE_SCHEMA
+from ...backend_worker.sqlite import DOC_TYPE_SCHEMA, MAIN_ORDER
 from ...backend_worker.worker import Task
 from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button, ButtonStyle, Label
@@ -207,6 +207,11 @@ class SchemeEditor(QDialog):
     if not unique:
       showMessage(self, 'Invalid item type', 'Within each item type, property names must be unique. For example, '
                   'two "tags" properties are not allowed.', 'Critical')
+      return
+    reserved = set(MAIN_ORDER).difference({'name','comment','content'}).union({'branch'})
+    if clash := ', '.join(df.loc[(df['class']=='') & df['name'].isin(reserved), 'name']):
+      showMessage(self, 'Invalid item type', 'Property names of the default group cannot be '
+                  f'internal names: {clash}. Rename these properties, e.g. "creator" instead of "user".', 'Critical')
       return
     # SAVE DATA
     dfSchema = df.drop('description', axis=1)
