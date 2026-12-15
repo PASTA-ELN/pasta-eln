@@ -788,6 +788,22 @@ class SqlLiteDB:
     return
 
 
+  def stacksToLocations(self, stacks:pd.Series) -> pd.Series:
+    """Convert hierarchy stacks into human-readable locations of parent names
+
+    Args:
+      stacks (pd.Series): '/'-separated stacks that end with the item itself
+
+    Returns:
+      pd.Series: locations like 'Project / Folder'; empty for top-level items
+    """
+    parents = stacks.str.split('/').str[:-1]                                        # stack ends with the item
+    stackIDs = list({docID for stack in parents for docID in stack})
+    names = dict(self.cursor.execute(f"SELECT id, name FROM main WHERE id IN ({', '.join('?'*len(stackIDs))})",
+                                     stackIDs).fetchall())
+    return parents.map(lambda stack: ' / '.join(names.get(docID, docID) for docID in stack))
+
+
   def getView(self, thePath:str, startKey:str | None=None, preciseKey:str | None=None) -> pd.DataFrame:
     """
     Wrapper for getting view function
@@ -861,11 +877,7 @@ class SqlLiteDB:
           cmd += ' AND branches.stack LIKE ?'
           params.append(f'{startKey}%')
         dfBranches = pd.read_sql_query(cmd, self.connection, params=params).fillna('')
-        stacks = dfBranches['stack'].str.split('/').str[:-1]                        # stack ends with the item
-        stackIDs = list({docID for stack in stacks for docID in stack})
-        names = dict(self.cursor.execute(f"SELECT id, name FROM main WHERE id IN ({', '.join('?'*len(stackIDs))})",
-                                         stackIDs).fetchall())
-        dfBranches['location'] = stacks.map(lambda stack: ' / '.join(names.get(docID, docID) for docID in stack))
+        dfBranches['location'] = self.stacksToLocations(dfBranches['stack'])
         df = df.join(dfBranches.groupby('id')[['location']].agg(lambda x: ', '.join(i for i in x if i)))
       if metadataKeys := [column for column in viewColumns if column not in MAIN_ORDER+['tags', 'location']]:
         # links to other items show the name of the linked item
@@ -931,7 +943,9 @@ class SqlLiteDB:
             'FROM tags INNER JOIN main USING(id) INNER JOIN branches USING(id)'
       if not allFlag:
         cmd += r" WHERE NOT branches.show LIKE '%F%'"
-      return pd.read_sql_query(cmd, self.connection).fillna('')
+      df = pd.read_sql_query(cmd, self.connection).fillna('')
+      df['stack'] = self.stacksToLocations(df['stack'])
+      return df.rename(columns={'stack':'location'})
     elif viewType=='viewIdentify':
       if docType=='viewQR':
         if startKey is not None:
