@@ -171,7 +171,7 @@ class LabCompanion(Widget):
             messages.append({'role': 'user', 'content': userText})
             for _ in range(maxRounds):
               response = claude.messages.create(model=model, max_tokens=16000, system=SYSTEM_PROMPT,
-                                                tools=tools, messages=messages)       # type: ignore[arg-type]
+                                                tools=tools, messages=messages)
               messages.append({'role': 'assistant', 'content': response.content})      # keeps thinking blocks
               if response.stop_reason != 'tool_use':
                 text = ''.join(block.text for block in response.content if block.type == 'text')
@@ -202,6 +202,8 @@ class LabCompanion(Widget):
                 progress('answer', message.content or 'No answer')
                 return
               for toolCall in message.tool_calls:
+                if toolCall.type != 'function':                              # only function tools are offered
+                  continue
                 result, _ = call(toolCall.function.name, json.loads(toolCall.function.arguments or '{}'))
                 messages.append({'role': 'tool', 'tool_call_id': toolCall.id, 'content': result})
         del messages[start:]                             # unanswered tool calls would break the next question

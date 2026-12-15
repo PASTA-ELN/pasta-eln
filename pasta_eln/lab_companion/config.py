@@ -78,8 +78,8 @@ class ConfigurationLabCompanion(QDialog):
     self.keyToggle.setCheckable(True)
     self.keyToggle.setIcon(qta.icon('fa5s.eye-slash'))
     self.hint = QLabel()
-    self.maxRoundsSB = QSpinBox(minimum=1, maximum=100, value=llm.get('maxRounds', 10),
-                                toolTip='Tool calls per question before the lab companion gives up')
+    self.maxRoundsSB = QSpinBox(minimum=1, maximum=100, value=llm.get('maxRounds', 10))
+    self.maxRoundsSB.setToolTip('Tool calls per question before the lab companion gives up')
 
     # Layout
     mainL = QVBoxLayout(self)
