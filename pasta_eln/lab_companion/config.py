@@ -8,13 +8,14 @@ from enum import Enum
 import qtawesome as qta
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QDialogButtonBox, QGridLayout,
-                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QToolButton, QVBoxLayout)
+                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QSpinBox, QToolButton,
+                               QVBoxLayout)
 from ..configuration_file import saveConfiguration
 from ..installation_tools import hardRestart
 from ..ui.gui_communicate import Communicate
 from ..ui.gui_style import Button, ButtonStyle, Label
 from ..ui.wait_dialog import Worker
-from .main import SYSTEM_PROMPT
+from .tools import SYSTEM_PROMPT
 
 # Speed measurement: the same made-up item and question for every model, so that durations are comparable
 EXAMPLE_ITEM = {
@@ -77,6 +78,8 @@ class ConfigurationLabCompanion(QDialog):
     self.keyToggle.setCheckable(True)
     self.keyToggle.setIcon(qta.icon('fa5s.eye-slash'))
     self.hint = QLabel()
+    self.maxRoundsSB = QSpinBox(minimum=1, maximum=100, value=llm.get('maxRounds', 10),
+                                toolTip='Tool calls per question before the lab companion gives up')
 
     # Layout
     mainL = QVBoxLayout(self)
@@ -110,6 +113,8 @@ class ConfigurationLabCompanion(QDialog):
                                 'each listed model and show the duration. Each model is measured once and server '
                                 'load varies: the ranking is reliable, the seconds are approximate.')
     gridL.addWidget(self.measureButton, 5, 2, 1, 2)
+    gridL.addWidget(QLabel('Maximum tool rounds'), 6, 0)
+    gridL.addWidget(self.maxRoundsSB, 6, 1)
     mainL.addStretch(1)
     buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
     mainL.addWidget(buttonBox)
@@ -283,7 +288,7 @@ class ConfigurationLabCompanion(QDialog):
     self.onProfileChanged()                                            # store the fields of the shown profile
     oldActive = self.comm.configuration.get('llm', {}).get('active', '')
     self.comm.configuration['llm'] = {'active': self.profileName, 'profiles': self.profiles,
-                                  'durations': self.durations}
+                                  'durations': self.durations, 'maxRounds': self.maxRoundsSB.value()}
     saveConfiguration(self.comm.configuration)
     if bool(oldActive) != bool(self.profileName) and QMessageBox.question(self, 'Restart required',
        'The lab companion is shown or removed after a restart. Restart now?') == QMessageBox.StandardButton.Yes:
