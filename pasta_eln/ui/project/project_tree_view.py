@@ -3,7 +3,7 @@ import logging
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QContextMenuEvent, QDropEvent, QMouseEvent, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox, QTreeView, QWidget
 from ...addons import callAddOn
@@ -37,6 +37,7 @@ class TreeView(QTreeView):
     super().__init__(parent)
     self.aParentWidget: Any = parent
     self.comm = comm
+    self.scrollTarget: QPersistentModelIndex | None = None           # scroll again once all heights are known
     self.setModel(model)
     self.setHeaderHidden(True)
     self.setStyleSheet(f'''
@@ -208,7 +209,8 @@ class TreeView(QTreeView):
       self.selectionModel().select(item.index(), QItemSelectionModel.SelectionFlag.ClearAndSelect |
                                    QItemSelectionModel.SelectionFlag.Rows)
       self.setCurrentIndex(item.index())
-      # scroll
+      # scroll now and again when all item heights are known (ProjectLeafRenderer.onGetDoc)
+      self.scrollTarget = QPersistentModelIndex(item.index())
       QTimer.singleShot(100, lambda: self.scrollTo(item.index(), QAbstractItemView.ScrollHint.PositionAtCenter))
     return
 

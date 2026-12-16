@@ -238,6 +238,10 @@ class ProjectLeafRenderer(QStyledItemDelegate):
     self.docs[doc['id']]['content'] = markdownEqualizer(doc['content']) if 'content' in doc else ''
     self.docs[doc['id']]['image']   = doc.get('image','')
     self.sizeHintChanged.emit(self.docs[doc['id']]['index'])
+    tree: Any = self.parent()                                                                       # TreeView
+    if tree.scrollTarget is not None and all('name' in i for i in self.docs.values()):         # heights final
+      tree.scrollTo(QModelIndex(tree.scrollTarget), QAbstractItemView.ScrollHint.PositionAtCenter)
+      tree.scrollTarget = None
 
 
   def drawTextDocument(self, painter:QPainter, textDoc:QTextDocument, yMax:int) -> None:
