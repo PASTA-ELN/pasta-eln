@@ -15,7 +15,7 @@ from ..installation_tools import hardRestart
 from ..ui.gui_communicate import Communicate
 from ..ui.gui_style import Button, ButtonStyle, Label
 from ..ui.wait_dialog import Worker
-from .tools import SYSTEM_PROMPT
+from .tools import DEFAULT_CONTEXT, SYSTEM_PROMPT
 
 # Speed measurement: the same made-up item and question for every model, so that durations are comparable
 EXAMPLE_ITEM = {
@@ -80,6 +80,9 @@ class ConfigurationLabCompanion(QDialog):
     self.hint = QLabel()
     self.maxRoundsSB = QSpinBox(minimum=1, maximum=100, value=llm.get('maxRounds', 10))
     self.maxRoundsSB.setToolTip('Tool calls per question before the lab companion gives up')
+    self.contextLE = QLineEdit(llm.get('context', DEFAULT_CONTEXT), placeholderText='Empty: no context')
+    self.contextLE.setToolTip('URL of a Markdown file whose links point to documentation and skills. The lab '
+                              'companion reads it at each new chat and the linked pages when they help.')
 
     # Layout
     mainL = QVBoxLayout(self)
@@ -115,6 +118,8 @@ class ConfigurationLabCompanion(QDialog):
     gridL.addWidget(self.measureButton, 5, 2, 1, 2)
     gridL.addWidget(QLabel('Maximum tool rounds'), 6, 0)
     gridL.addWidget(self.maxRoundsSB, 6, 1)
+    gridL.addWidget(QLabel('Context'), 7, 0)
+    gridL.addWidget(self.contextLE, 7, 1, 1, 3)
     mainL.addStretch(1)
     buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
     mainL.addWidget(buttonBox)
@@ -288,7 +293,8 @@ class ConfigurationLabCompanion(QDialog):
     self.onProfileChanged()                                            # store the fields of the shown profile
     oldActive = self.comm.configuration.get('llm', {}).get('active', '')
     self.comm.configuration['llm'] = {'active': self.profileName, 'profiles': self.profiles,
-                                  'durations': self.durations, 'maxRounds': self.maxRoundsSB.value()}
+                                  'durations': self.durations, 'maxRounds': self.maxRoundsSB.value(),
+                                  'context': self.contextLE.text().strip()}
     saveConfiguration(self.comm.configuration)
     if bool(oldActive) != bool(self.profileName) and QMessageBox.question(self, 'Restart required',
        'The lab companion is shown or removed after a restart. Restart now?') == QMessageBox.StandardButton.Yes:

@@ -10,6 +10,7 @@ from contextlib import closing
 from enum import Enum
 from pathlib import Path
 from typing import Any, cast
+import requests
 from PySide6.QtCore import QEvent, QObject, Qt, Slot
 from PySide6.QtGui import QKeyEvent, QKeySequence, QTextOption
 from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QTextEdit, QVBoxLayout
@@ -17,7 +18,7 @@ from ..ui.details.context import DetailContext
 from ..ui.gui_communicate import Communicate
 from ..ui.gui_style import Button, ButtonStyle, Widget, shortcut
 from ..ui.wait_dialog import Worker
-from .tools import SYSTEM_PROMPT, TOOLS, ReadOnlyDB, runTool
+from .tools import DEFAULT_CONTEXT, SYSTEM_PROMPT, TOOLS, ReadOnlyDB, runTool
 
 
 class Command(Enum):
@@ -40,6 +41,7 @@ class LabCompanion(Widget):
     self.docID = ''
     self.messages: list[Any] = []                                 # conversation in the format of chatProvider
     self.chatProvider = ''
+    self.systemPrompt = SYSTEM_PROMPT                                     # with the context index of the chat
     self.transcript: list[str] = []                                                      # Markdown paragraphs
     self.worker: Worker | None = None
 
@@ -137,6 +139,9 @@ class LabCompanion(Widget):
     provider, model = profile['provider'], profile['model']
     baseURL, apiKey = profile.get('baseURL') or None, profile.get('key') or None
     maxRounds = llm.get('maxRounds', 10)
+    contextURL = llm.get('context', DEFAULT_CONTEXT)
+    toolSpecs = [(name, description, schema) for name, (_, description, schema) in TOOLS.items()
+                 if contextURL or name != 'read_page']
     basePath = Path(self.comm.configuration['projectGroups'][self.comm.projectGroup]['local']['path'])
     configuration = self.comm.configuration
     if provider != self.chatProvider:                               # message formats differ between providers
@@ -151,6 +156,16 @@ class LabCompanion(Widget):
         progress (Callable): emits (kind, text) to the UI thread
       """
       start = len(messages)
+      if not messages:                                   # new chat: read the index again, it may have changed
+        self.systemPrompt = SYSTEM_PROMPT
+        if contextURL:
+          try:
+            reply = requests.get(contextURL, timeout=10)
+            reply.raise_for_status()
+            self.systemPrompt += f'\n\nContext index at {contextURL}; read its pages with read_page when they ' \
+                                 f'help to answer:\n{reply.text}'
+          except requests.RequestException:                              # offline: answer without the context
+            pass
 
       def call(name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         """Run one tool call, report it, and return (result, failed)"""
@@ -167,10 +182,10 @@ class LabCompanion(Widget):
             import anthropic
             claude = anthropic.Anthropic(api_key=apiKey)
             tools = [{'name': name, 'description': description, 'input_schema': schema}
-                     for name, (_, description, schema) in TOOLS.items()]
+                     for name, description, schema in toolSpecs]
             messages.append({'role': 'user', 'content': userText})
             for _ in range(maxRounds):
-              response = claude.messages.create(model=model, max_tokens=16000, system=SYSTEM_PROMPT,
+              response = claude.messages.create(model=model, max_tokens=16000, system=self.systemPrompt,
                                                 tools=tools, messages=messages)
               messages.append({'role': 'assistant', 'content': response.content})      # keeps thinking blocks
               if response.stop_reason != 'tool_use':
@@ -189,9 +204,9 @@ class LabCompanion(Widget):
             chat = openai.OpenAI(api_key=apiKey, base_url=baseURL).chat
             tools = [{'type': 'function', 'function': {'name': name, 'description': description,
                                                        'parameters': schema}}
-                     for name, (_, description, schema) in TOOLS.items()]
+                     for name, description, schema in toolSpecs]
             if not messages:
-              messages.append({'role': 'system', 'content': SYSTEM_PROMPT})
+              messages.append({'role': 'system', 'content': self.systemPrompt})
             messages.append({'role': 'user', 'content': userText})
             for _ in range(maxRounds):
               completion = chat.completions.create(model=model, messages=messages,

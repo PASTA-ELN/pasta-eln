@@ -374,7 +374,7 @@ class Form(QDialog):
           self.gradeChoices.setStyleSheet('padding: 3px;')
           self.gradeChoices.setIconSize(QSize(0,0))
           self.gradeChoices.addItems(['none','\u2605','\u2605'*2,'\u2605'*3,'\u2605'*4,'\u2605'*5])
-          gradeTag = [i for i in self.doc['tags'] if i.startswith('_')]
+          gradeTag = [i for i in self.doc['tags'] if re.match(r'^_\d$', i)]
           gradeTagStr = '\u2605'*int(gradeTag[0][1]) if gradeTag else ''
           self.gradeChoices.setCurrentText(gradeTagStr)
           tagsBarMainL.addWidget(self.gradeChoices)
@@ -677,7 +677,7 @@ class Form(QDialog):
       # loop through all the subitems
       # rating
       rating = self.gradeChoices.currentText()
-      self.doc['tags'] = [i for i in self.doc['tags'] if not i.startswith('_')]       # filter out old ratings
+      self.doc['tags'] = [i for i in self.doc['tags'] if not re.match(r'^_\d$', i)]   # filter out old ratings
       if rating != 'none':
         self.doc['tags'].append(f'_{len(rating)}')
       for idx, (key, guiType) in enumerate(self.allUserElements):
@@ -835,7 +835,7 @@ class Form(QDialog):
     """
     if isinstance(tag, str):                                                                # text from grades
       if tag!='':
-        self.doc['tags'] = [i for i in self.doc['tags'] if i[0]!='_']
+        self.doc['tags'] = [i for i in self.doc['tags'] if not re.match(r'^_\d$', i)]
         self.doc['tags'] += [f'_{len(tag)}']
         self.gradeChoices.setCurrentText('')
     elif tag<1:                                                                   # zero index from other-tags

@@ -6,6 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from urllib.parse import urljoin
+import requests
 from ..backend_worker.backend import Backend
 from ..backend_worker.sqlite import SqlLiteDB
 
@@ -13,21 +15,8 @@ SYSTEM_PROMPT = """You answer questions about the scientific electronic lab note
 for its database and files: use them instead of guessing. You cannot change anything; tell the user which steps to take.
 Items are given as JSON. Be concise. Say when the data does not contain the answer.
 Your answer is shown in a narrow side pane: no headings and no tables; use short paragraphs, bold lead \
-words, and lists.
-
-When you report problems, for example from verify_database, prioritize: rank them by the risk to research data, \
-group similar findings, recommend one action per group, and name what is harmless and can be ignored \
-(missing thumbnails, info lines). Do not repeat the report.
-
-Files and folders on disk that are not in the database do not always need a scan. Decide per folder:
-- Research data that belongs to the project: scan the project.
-- Material that does not belong in the notebook (downloads, literature, software, learning material, caches): \
-exclude the folder from scans. Select it, open Details > Actions > Exclude folder from scans; this needs the \
-Advanced details level in the configuration and creates a .pastaELN_ignore file. Excluded folders are no longer \
-reported, and their existing database entries stay, so remove entries that are no longer wanted.
-- File types that never belong in the notebook: add a pattern to the scan exclusions in Other > Configuration.
-Findings marked "Repair:" can be fixed with the command line tool: python -m pasta_eln.tools, option r, which asks \
-before each repair."""
+words, and lists."""
+DEFAULT_CONTEXT = 'https://raw.githubusercontent.com/PASTA-ELN/skills/main/Context.md'    # index of knowledge
 
 # name: (function, description, JSON schema of the parameters); each function gets db and configuration first;
 # longer helpers (search, listChildren) follow below
@@ -47,6 +36,10 @@ TOOLS: dict[str, tuple[Callable[..., Any], str, dict[str, Any]]] = {
   'list_children': (lambda db, _, docID: listChildren(db, docID),
     'Direct children (id, name, type) of a project or folder, in their order.',
     {'type': 'object', 'properties': {'docID': {'type': 'string'}}, 'required': ['docID']}),
+  'list_tags': (lambda db, _: db.getView('viewIdentify/viewTagsAll').to_dict('records'),
+    'Every tag with the items that carry it (name, type, id, location), hidden items included. '
+    'Tags _1 to _5 are star ratings; _curated is internal.',
+    {'type': 'object', 'properties': {}}),
   'list_doctypes': (lambda db, _: db.dataHierarchy('', 'title'),
     'All docTypes with their titles. Types starting with x are structure: x0 project, x1 folder.',
     {'type': 'object', 'properties': {}}),
@@ -55,6 +48,16 @@ TOOLS: dict[str, tuple[Callable[..., Any], str, dict[str, Any]]] = {
                         'text', None, minimal=True)),                                # without terminal colors
     'Check the database and compare it with the files on disk. Reports warnings and errors only. Slow.',
     {'type': 'object', 'properties': {}}),
+  'list_extractors': (lambda db, configuration: next(group.get('addOns', {}).get('extractors', {})
+                        for group in configuration['projectGroups'].values()
+                        if Path(group['local']['path']) == db.basePath),
+    'Installed extractor add-ons: for each file extension, the recipes (docTypes) it offers and their labels. '
+    'Files without an extractor stay unidentified (docType -).',
+    {'type': 'object', 'properties': {}}),
+  'read_page': (lambda _, configuration, url: readPage(configuration['llm'].get('context', DEFAULT_CONTEXT), url),
+    'Read a page linked from the context index, or a page linked from such a page.',
+    {'type': 'object', 'properties': {'url': {'type': 'string', 'description':
+      'absolute URL; resolve relative links against the page that contains them'}}, 'required': ['url']}),
 }
 
 MAX_RESULT_LENGTH = 50_000                                  # characters per tool result: protects the context
@@ -106,6 +109,25 @@ def listChildren(db: ReadOnlyDB, docID: str) -> list[dict[str, str]]:
   db.cursor.execute("SELECT main.id, main.name, main.type FROM branches JOIN main USING(id) "
                     "WHERE branches.stack LIKE '%' || ? || '/' || branches.id ORDER BY branches.child", (docID,))
   return [{'id': i[0], 'name': i[1], 'type': i[2]} for i in db.cursor.fetchall()]
+
+
+def readPage(contextURL: str, url: str) -> str:
+  """Read a page below the folder of the context index or linked from the index; other URLs are refused, so that
+  the LLM cannot send data away in a URL
+
+  Args:
+    contextURL (str): URL of the context index, a Markdown file with links
+    url (str): page to read, absolute or relative to the index
+  Returns:
+    str: page content
+  """
+  url = urljoin(contextURL, url)
+  if not url.startswith(urljoin(contextURL, '.')) and url not in \
+     {urljoin(contextURL, link) for link in re.findall(r'\]\(([^)\s]+)', requests.get(contextURL, timeout=10).text)}:
+    raise ValueError('Only pages of the context are allowed')
+  reply = requests.get(url, timeout=10)
+  reply.raise_for_status()
+  return reply.text
 
 
 def runTool(db: ReadOnlyDB, configuration: dict[str, Any], name: str, arguments: dict[str, Any]) -> str:
