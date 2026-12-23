@@ -185,9 +185,12 @@ class SchemeEditor(QDialog):
                                                                     inherited=self.inherited), _deleteRow))
       table.setItemDelegateForColumn(7, self.iconButtonDelegates[-1])
       self.tabW.addTab(table, group or 'default')
-    # define close buttons on some of the tabs
+    # define close buttons on some of the tabs: inherited groups cannot be removed
+    inheritedGroups = {group for group,_ in self.inherited}
     self.closeButtons.clear()
     for idx in range(1, self.tabW.count()):
+      if self.tabW.tabText(idx) in inheritedGroups:
+        continue
       self.closeButtons.append(Button('', self, (Command.DEL_GROUP, idx), icon='ri.close-line',
                                       tooltip='Remove group', flat=True))
       self.tabW.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, self.closeButtons[-1])
@@ -318,6 +321,7 @@ class SchemeEditor(QDialog):
         group = self.tabW.tabBar().tabText(command[1])                                   # type: ignore[index]
         self.comm.uiSendSQL.emit([{'type':'one', 'cmd':'DELETE FROM docTypeSchema WHERE docType == ? AND class == ?',
                                    'list':[self.docType, group]}])
+        self.tabW.removeTab(command[1])                                                  # type: ignore[index]
         self.changeDocType(docLabel)
     elif action is Command.CANCEL:
       self.closeDialog(False)
