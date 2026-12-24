@@ -4,6 +4,39 @@
 All issues were reproduced; limits are noted in the issue. Line numbers refer to that date.
 Not included: texts cut to 200 characters (new items, saved workplans), see GitHub issue #678.
 
+## IMPORTANT: add to AGENTS.md later
+
+- **Help users become more consistent over time.** Item types change: properties and list entries are added or renamed later. Old items should gradually get in sync with the current item type. PASTA supports the user in this, and does not just accept previous values (from issue 20)
+- **Never preselect a value the user did not choose.** Drop-downs of list properties start with "- please select -", in new and in old items, if there is no valid value (from issue 20)
+- **Tick and highlight always match.** Both mark the same items, and actions affect exactly these. Whatever changes one of them, e.g. sorting, changes the other in the same way (from issue 3). Exception: "Export list" always exports the whole list (from issue 114)
+- **Important configuration entries have to be verified.** Whatever has a "Verify" button, e.g. server address and API key, can only be saved after it was verified successfully. The user cannot bypass this (from issue 85)
+- **Menus of an item only show what is possible for this item.** Entries that do not apply are hidden, not greyed out and not without effect (from issues 6, 98 and 99). This is only about menus of an item: entries of the main menu stay greyed out
+- **Never overwrite a file** when moving or importing it. If the name is taken, add a number: `data_1.csv` (from issue 2)
+- **Dialogs save everything or nothing, and only on Save.** If a check fails, show a message and keep the dialog open with all entries. Escape, Cancel and the window button discard without asking; only the edit form asks if autosave is on (from issues 32, 39 and 43)
+- **The decisions on the UI issues are in `UI_AUDIT.md`.** Read the **Decision** line before fixing an issue of GitHub #690: #690 has the same numbers, but not the decisions. Remove this line when all issues are fixed
+- **Fixes for lost or wrongly saved data get a test in `testsData`.** The test does what the user does and then checks what is really in the database and on disk; no error message is not enough. Labels, menus and colours do not need one. Three tiers: `tests` (default, as today), `testsData` (every beta and full release, and singly after a fix; needs no server and no user configuration), `testsComplicated` (release, after `testsData`). Agents write these tests, but run them only when the user asks. `testsData` needs a `conftest.py` with a temporary home, like `tests`
+
+Needed for this in `releaseVersion.py`, `runTests`: run the new folder `testsData`, and fix the check of `testsComplicated` (lines 315-321). It lacks the search for "FAILURES" and "ERRORS" that `tests` has (lines 301-302), so a failed test is reported as success
+
+## Order of the fixing sessions
+
+One theme per session, data loss first. Issues without a **Decision** line are plain bugs: the right behaviour is clear from the description.
+
+| Session | Theme | Issues |
+|---|---|---|
+| 1 | Preparation: add the rules above to `AGENTS.md`, create `testsData`, fix `runTests` in `releaseVersion.py` | – |
+| 2 | Whole items or projects are destroyed: rerun extractors, duplicate, example project | 1, 6, 12, 13, 62, 84, 98, 99 |
+| 3 | Moving files and folders: 2 and 7 before 11 | 2, 7, 8, 9, 10, 11, 21, 46, 47, 48, 81, 95 |
+| 4 | Lists: actions hit the wrong item: sorting, ticks, gallery, filters | 3, 4, 5, 50, 64, 65, 66, 67, 104, 106, 114 |
+| 5 | Edit form: Save writes wrong values | 18, 19, 20, 28, 29, 52, 53, 54, 55, 112, 113 |
+| 6 | Edit form: unsaved entries get lost | 33, 34, 41, 42, 43, 60, 100 |
+| 7 | Item type editor and definitions editor: large because of 39: do 39 first | 22, 23, 24, 25, 35, 36, 37, 38, 39, 40, 68, 69, 70, 71, 72, 102 |
+| 8 | Configuration: one Save, mandatory Verify: large because of 32: do 32 first | 17, 26, 27, 30, 31, 32, 44, 73, 75, 85, 90, 101 |
+| 9 | Project groups and setup | 74, 76, 77, 78, 86, 87, 88, 89, 103, 109 |
+| 10 | Export, import and upload | 14, 15, 16, 45, 79, 80, 82, 110, 115, 116 |
+| 11 | Workplan | 56, 57, 58, 59 |
+| 12 | Views and navigation: no data loss | 49, 51, 61, 63, 83, 91, 92, 93, 94, 96, 97, 105, 107, 108, 111 |
+
 ## Data loss: saved data, files or the hierarchy
 
 ### 1. "Rerun extractors" destroys folders and projects
@@ -17,14 +50,16 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Drag `data.csv` onto a folder that holds a different `data.csv`<br>
 **What happens:** The file in the target folder is overwritten without a message; both items point to the same file<br>
-**Cause:** The move keeps the name without checking the target (`worker.py:240`, `sqlite.py:677`)
+**Cause:** The move keeps the name without checking the target (`worker.py:240`, `sqlite.py:677`)<br>
+**Decision:** Never overwrite a file when moving it. If the name is taken, add a number: `data_1.csv`, as "Import files" does
 
 ### 3. Sorted list: "Remove" deletes the wrong item
 
 **What you do:** Select rows, sort, click another row, then remove<br>
 **What happens:** The highlighted row stays, and a row that is still checked from before is deleted<br>
 **Cause:** Sorting moves the checkmarks but not the highlight, and actions follow the checkmarks (`pandas_table_model.py`, `sort`)<br>
-**Similar:** "Toggle selection" causes the same mismatch without sorting. Hide, group edit, rerun and export use the same selection
+**Similar:** "Toggle selection" causes the same mismatch without sorting. Hide, group edit, rerun and export use the same selection<br>
+**Decision:** Sorting moves the highlight together with the ticks, so both stay on the same items. Clicking a row still highlights and ticks it, as today
 
 ### 4. Gallery of a sorted list: "Remove" deletes the wrong item
 
@@ -44,7 +79,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Duplicate an item that has a file, change the name, save<br>
 **What happens:** No copy is made. The original is renamed and loses its extracted metadata; in a folder, it also leaves that folder<br>
 **Cause:** Only the ID and metadata are dropped, so the same file is found again and the original is edited (`form.py:765-767`, `backend.py:213-236`)<br>
-**Similar:** An item with two locations fails with an error. Copies of items without a file keep the eLabFTW ID of the original. In group edit, no copy is made
+**Similar:** An item with two locations fails with an error. Copies of items without a file keep the eLabFTW ID of the original. In group edit, no copy is made<br>
+**Decision:** Offer "Duplicate item" only for items without a file: PASTA recognises a file by its content, so the same content is the same item. This includes procedures (MD files)
 
 ### 7. Reordering two folders with the same name nests them
 
@@ -78,7 +114,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Edit a folder, select another project, save<br>
 **What happens:** The database has the new path, but the folder is not moved, and its children keep the old project<br>
 **Cause:** The path is changed before the move, so the move is skipped (`worker.py:207-216`)<br>
-**Similar:** File items change the project, but the file stays in the old folder. Hidden items become visible. Unassigned items and "Edit group" ignore the new project without a message
+**Similar:** File items change the project, but the file stays in the old folder. Hidden items become visible. Unassigned items and "Edit group" ignore the new project without a message<br>
+**Decision:** Bring back the behaviour of v3.1.11: if the project is changed in the form, the folder or file is really moved to the other project, on disk and with everything inside a folder; also in "Edit group". It worked until the worker rewrite in v3.2.0 (`51d98bfd`): the form called `updateBranch` (v3.1.11: `GUI/form.py:530-553`), `EDIT_DOC` (`worker.py`) does not. Fix issues 2 and 7 first, because `updateBranch` can overwrite files and nest folders with the same name. No test covers this: add one
 
 ### 12. A failing extractor replaces the item
 
@@ -92,7 +129,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Work in another project group, then Configuration > Setup > create example project<br>
 **What happens:** All data of the group "research" is deleted, and the example is created there<br>
 **Cause:** The active group is not passed on, so the default is used (`setup.py:113`)<br>
-**Similar:** Without a group "research", it fails without a message
+**Similar:** Without a group "research", it fails without a message<br>
+**Decision:** Add the example to the project group that is currently open, and do not delete the data folder. If a project "PASTAs Example Project" already exists, remove it first, in the same way as "Remove project" does: its folder becomes `trash_…`. Setup moves from the configuration to the menu "Developer tools" (issue 32). Setup calls `exampleData` without `force`; the tests keep using `force=True`. `exampleData` has to use the ID of the project it created, not the first project in the list (`installation_tools.py`). Adapt the warning text (`constants.py`, `exampleDataString`)
 
 ### 14. Importing your own ELN export loses the item types
 
@@ -123,7 +161,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Select items, Edit group, set a rating or add one tag, save<br>
 **What happens:** All existing tags of these items are replaced<br>
-**Cause:** The new list replaces the old one instead of being added (`form.py:748-754`)
+**Cause:** The new list replaces the old one instead of being added (`form.py:748-754`)<br>
+**Decision:** Intended for tags: the entered tags replace all existing tags of the selected items. Perhaps make this clear in the UI. Rating and tags are independent, although the rating is stored as a tag: if only a rating is entered, the tags stay; if only tags are entered, the rating stays. The form (`form.py`) sends what was entered, and `EDIT_DOC` (`worker.py`) keeps the other part from the stored tags of each item; a few lines, no new function
 
 ### 19. Saving a sample damages its QR codes
 
@@ -137,7 +176,9 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Open a project whose status is empty or not in the list, save<br>
 **What happens:** The status becomes "active"<br>
 **Cause:** The drop-down selects its first entry if the value is missing (`form.py:483`)<br>
-**Similar:** Group edit of projects changes "finished" to "active". Applies to every field with a fixed list
+**Similar:** Group edit of projects changes "finished" to "active". Applies to every field with a fixed list<br>
+**When it matters:** A list property is added to an item type that already has items, or a list entry is renamed. Projects created in PASTA always have a status today, because the first entry is preselected<br>
+**Decision:** Do not just keep the old or missing value: support the user in bringing old items in sync with the current item type, see "add to AGENTS.md later". If the value is missing or not in the list, the drop-down starts with "- please select -" or "- please select (was: paused) -". Saving without a selection is allowed, except for mandatory properties (issue 53): the stored value stays as it was, and the form asks again next time. New items, including projects, also start with "- please select -" instead of the first entry; without a selection the property stays empty
 
 ### 21. Moving a folder into a hidden folder locks the project
 
@@ -219,7 +260,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Change entries in two tabs, save one<br>
 **What happens:** The dialog closes, and the changes of the other tab are lost without a message<br>
 **Cause:** Each tab saves only its own fields and closes the whole dialog (`config/main.py:91`)<br>
-**Similar:** Escape hides the tab and leaves an empty dialog; its entries cannot be reached any more
+**Similar:** Escape hides the tab and leaves an empty dialog; its entries cannot be reached any more<br>
+**Decision:** One Save and one Cancel button for the whole configuration dialog (`config/main.py`) instead of one pair per tab. Save stores the entries of all tabs. Only tabs that were opened exist and have to be saved. Reload the project group once at the end, not once per tab. Careful: "Project group" works on its own copy of the configuration and replaces the whole configuration when it saves (`project_group.py:190-191`), so it would undo the other tabs: save it first. Everything or nothing: first check all tabs, then save. If a check fails, show the message, switch to that tab, save nothing and keep the dialog open with all entries. Escape, Cancel and the window button close the whole dialog and discard without asking (issue 43). "Setup" acts at once and restarts PASTA, so it is no longer a tab of the configuration: it gets its own entry in the menu "Developer tools" (`main_window.py`). Without a valid configuration it still opens by itself at the start
 
 ### 33. Image menu in the form discards all changes
 
@@ -266,7 +308,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Change a unit, cancel<br>
 **What happens:** The change is lost, although the header says that changes are saved immediately<br>
 **Cause:** Table changes are only saved by Save or by switching the type (`data_hierarchy/editor.py:58`)<br>
-**Similar:** After switching the type, Cancel does not undo the changes
+**Similar:** After switching the type, Cancel does not undo the changes<br>
+**Decision:** Nothing is saved until Save, and Cancel undoes everything, as in the configuration dialog (issue 32). Escape, Cancel and the window button discard without asking (issue 43). Remove the text "Changes to an item type are saved immediately". Today these write to the database at once and have to wait for Save: new, edited and removed item types, added and removed groups, switching the item type, import; export saves the shown table before it writes the file, which it must no longer do (`data_hierarchy/editor.py`, `doc_type_edit.py`, `doc_types_eln.py`). Users expect this: GitHub issues #530 and #30
 
 ### 40. "Autofill PURL" discards changes
 
@@ -293,7 +336,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Change something, press Escape<br>
 **What happens:** The form closes and the changes are lost; Cancel would have asked<br>
 **Cause:** Escape is not handled by the form (`form.py`, no `reject`)<br>
-**Similar:** Cancel > No does the opposite: the discarded changes are offered again next time (`form.py:656-667`)
+**Similar:** Cancel > No does the opposite: the discarded changes are offered again next time (`form.py:656-667`)<br>
+**Decision:** Escape, Cancel and the window button run the same code: they close and discard without asking, because the user intended it. Only if autosave is switched on (default: off), the existing question stays, because it offers to save the entries temporarily. The same rule applies to the configuration (issue 32) and the item type editor (issue 39), which have no autosave and never ask
 
 ### 44. First organization of an author is lost
 
@@ -359,7 +403,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Mark a property as mandatory, leave it empty, save<br>
 **What happens:** The item is saved without a message<br>
 **Cause:** A bracket is missing in the check (`form.py:686`)<br>
-**Similar:** If comment or tags are mandatory, saving never works and shows no message
+**Similar:** If comment or tags are mandatory, saving never works and shows no message<br>
+**Decision:** Mandatory blocks saving, for new and old items and also for drop-downs without a selection (issue 20). Show a message that names the property, keep the form open and lose nothing. In group edit an empty field means "no change", so it does not block
 
 ### 54. "Save & Next" keeps the value of the first item
 
@@ -372,7 +417,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Edit the content of several procedures as a group, save<br>
 **What happens:** The old text is back when you open one<br>
-**Cause:** Only the database is changed, not the MD file (`form.py:702`)
+**Cause:** Only the database is changed, not the MD file (`form.py:702`)<br>
+**Decision:** Do not show "Content" in group edit. Writing the text to all MD files would replace different procedures with the same text. "Comment" stays available
 
 ### 56. Workplan: default parameters are saved as empty
 
@@ -500,7 +546,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Enter any 60 characters as Zenodo key, click Verify<br>
 **What happens:** It turns green, but no request is sent<br>
 **Cause:** The check always succeeds (`zenodo.py`, `checkServer`)<br>
-**Similar:** The eLabFTW address also accepts "404 not found" (`project_group.py:266`)
+**Similar:** The eLabFTW address also accepts "404 not found" (`project_group.py:266`)<br>
+**Fix:** For Zenodo, "Verify" requests `{url}/api/deposit/depositions?size=1` with the key (`zenodo.py`), the address that the upload also uses. A wrong key gives 403 (tested on zenodo.org and sandbox.zenodo.org on 2026-12-24); a valid key should give 200 (not tested, needs a real key). The existing `checkAPIKey` is no help: it only opens the home page. See issue 85
 
 ### 76. Declined database upgrade changes the project group
 
@@ -564,7 +611,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 **What you do:** Enter an eLabFTW address and key, save<br>
 **What happens:** The dialog closes, but the entries are not saved<br>
 **Cause:** They are only stored by Verify (`project_group.py:263`, `282`)<br>
-**Similar:** Zenodo behaves the same. A stored eLabFTW server cannot be removed
+**Similar:** Zenodo behaves the same. A stored eLabFTW server cannot be removed<br>
+**Decision:** Verification is mandatory, see "add to AGENTS.md later". If an entry was changed but not verified successfully, Save shows a message, saves nothing and keeps the dialog open (issue 32). Changing an entry after "Verify" makes it unverified again. Stored entries that were not changed count as verified, as today for eLabFTW. Fix issue 75 as well: "Verify" is green for any Zenodo key and for some wrong eLabFTW addresses, which would bypass this. If both address and key are empty, the server is removed without verification; the data stays
 
 ### 86. New project group without an add-on folder cannot be saved
 
@@ -590,7 +638,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Change the setting, restart<br>
 **What happens:** Nothing changes<br>
-**Cause:** The setting is not used anywhere (`GUI.showHidden`)
+**Cause:** The setting is not used anywhere (`GUI.showHidden`)<br>
+**Decision:** Remove the setting (`constants.py:125`). The project list, the item lists and the project view each remember their own "Show/Hide hidden items", also after a restart
 
 ### 90. "Folder for common files" is not saved
 
@@ -639,20 +688,23 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Select an item, press F2<br>
 **What happens:** Nothing happens, although the Shortcuts dialog lists it for "Test extraction"<br>
-**Cause:** The shortcut does not exist (`constants.py:223`)
+**Cause:** The shortcut does not exist (`constants.py:223`)<br>
+**Decision:** Remove the line from the Shortcuts dialog (`constants.py:223`). "Test extraction" stays in Details > Actions > Extraction. The shortcut was dropped when the menus were reorganised (`1e11cf6d`)
 
 ### 98. "View in project" does nothing
 
 **What you do:** Use it for a project, or for an item without a project<br>
 **What happens:** Nothing happens<br>
-**Cause:** There is no parent project (`details.py:309`)
+**Cause:** There is no parent project (`details.py:309`)<br>
+**Decision:** Hide "View in project" for projects and for items without a project (`details.py`), see "add to AGENTS.md later"
 
 ### 99. Extraction entries for items without a file
 
 **What you do:** Sample: Actions > Extraction > Test extraction<br>
 **What happens:** Nothing happens<br>
 **Cause:** The entries are shown for all items (`details.py:317`, `worker.py:442`)<br>
-**Similar:** "Rerun extractors" reports success, also if a download fails
+**Similar:** "Rerun extractors" reports success, also if a download fails<br>
+**Decision:** Hide the menu "Extraction" for items without a file, which includes projects and folders (`details.py`, `paintActionsMenu`), see "add to AGENTS.md later" and issue 1. Same rule in the context menu of the project tree: hide "Add item" for anything that is not a folder, today it is greyed out (`project_tree_view.py:114-115`)
 
 ### 100. "Show all fields" is incomplete
 
@@ -692,7 +744,8 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Click a node in Relationships<br>
 **What happens:** It is not centred, although the hand cursor suggests an action. One node was tried<br>
-**Cause:** The view always shows the whole graph (`relationship_view.py:155`)
+**Cause:** The view always shows the whole graph (`relationship_view.py:155`)<br>
+**Decision:** A click opens the item in Details, with the same call as links in Details (`details_hier_item.py:123`), and the graph shows the relationships of that item. Remove `centreOnNode` (`relationship_view.py`). To check when fixing: does the graph stay open when the item changes, and the graph must not be cleared while its clicked node still handles the click
 
 ### 106. Right-click on an icon triggers it
 
@@ -736,32 +789,37 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 
 **What you do:** Type a tag, click Save without Enter<br>
 **What happens:** The tag is not saved<br>
-**Cause:** Only confirmed tags are saved (`form.py`)
+**Cause:** Only confirmed tags are saved (`form.py`)<br>
+**Decision:** Save also takes over the tag that is still typed in the field, if it is a valid tag (`form.py`, `otherChoices` with its validator)
 
 ### 113. Saving rewrites MD files
 
 **What you do:** Open an item with an MD file, save without a change<br>
 **What happens:** The empty line at the end of the file is removed<br>
-**Cause:** The text is always trimmed and written (`form.py:699`)
+**Cause:** The text is always trimmed and written (`form.py:699`)<br>
+**Decision:** Write the MD file only if its text was changed in the form, and then exactly as it is in the editor, without trimming. Qt already knows this: `document().isModified()` of the text field, no own tracking (`form.py:699`). Careful: restoring an autosaved text uses `setPlainText`, which resets this to "not changed" (tested), so call `document().setModified(True)` after restoring, otherwise the restored text is not written
 
 ### 114. CSV export ignores the sort order
 
 **What you do:** Sort a list, export as CSV<br>
 **What happens:** The file has the original order<br>
-**Cause:** The unsorted data is written (`table.py:336`)
+**Cause:** The unsorted data is written (`table.py:336`)<br>
+**Decision:** The CSV file has the same filter and order as the list on screen: write the data of the table model, not `self.tableData` (`table.py:336`). It always contains the whole list, also if only some rows are ticked: this is an exception to "Tick and highlight always match"
 
 ### 115. Project export leaves out items
 
 **What you do:** Export a project with unidentified items<br>
 **What happens:** They are missing in the ELN, without a message<br>
 **Cause:** The type "-" is not included (`main_window.py:251`)<br>
-**Similar:** Hidden items are left out too
+**Similar:** Hidden items are left out too<br>
+**Decision:** Hidden and unidentified items stay out of the project export, since unidentified files can also be unimportant, e.g. log files. The report says so with numbers: "2 hidden items and 4 unidentified items were not exported" (`exportELN` in `input_output.py`)
 
 ### 116. Cancel in "Import item types" does not stop the import
 
 **What you do:** Import an ELN with other item types, cancel this dialog<br>
 **What happens:** All items are still imported<br>
-**Cause:** The answer is ignored (`main_window.py:257-258`)
+**Cause:** The answer is ignored (`main_window.py:257-258`)<br>
+**Decision:** Cancel stops the whole import, no items are imported. To import only the items, set the item types to "skip" in the dialog and click Import. `importDocTypes` (`doc_types_eln.py`) returns `[]` for "cancelled" and for "nothing to import": it has to tell them apart, and `main_window.py:257` stops if cancelled. Also adapt the call in `data_hierarchy/editor.py:278`
 
 ## Reproduction scripts
 
