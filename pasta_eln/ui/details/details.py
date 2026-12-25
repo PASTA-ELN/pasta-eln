@@ -141,8 +141,9 @@ class Details(Widget):
     if paths and all(isinstance(path, str) for path in paths):
       filenames = [Path(path).name for path in paths]
       if self.data['type'][0].startswith('x'):
-        differs = any(createDirName(self.data, branch['child'], Path(branch['path']).parent).casefold()
-                      != filename.casefold() for branch, filename in zip(self.data['branch'], filenames))
+        differs = any(createDirName(self.data, branch['child'], Path(branch['path']).parent,
+                                    self.comm.basePath).casefold() != filename.casefold()
+                      for branch, filename in zip(self.data['branch'], filenames))
       else:
         name = self.data['name'].casefold()
         differs = all(re.sub(r'^\d{3}_', '', filename).casefold() != name for filename in filenames)

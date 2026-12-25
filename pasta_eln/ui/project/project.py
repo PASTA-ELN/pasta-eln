@@ -12,7 +12,6 @@ from ...addons import callAddOn
 from ...backend_worker.worker import Task
 from ...constants import DO_NOT_RENDER
 from ...text_tools.handle_dictionaries import doc2markdown
-from ...text_tools.string_changes import createDirName
 from ..details.context import DetailContext, DetailOrigin
 from ..form.form import Form
 from ..gui_actions import action
@@ -48,6 +47,7 @@ class Project(Widget):
     self.tree :TreeView | None             = None
     self.model:QStandardItemModel | None   = None
     self._modelItemChangedConnected        = False
+    self.isDropping                        = False                 # only a drop moves items, not e.g. folding
     self.allDetails:QTextEdit | None       = None
     self.actHideDetail                     = QAction()
     self.actionFoldAll                     = QAction()
@@ -222,6 +222,7 @@ class Project(Widget):
     if commandType is Command.IMPORT_FILES:
       folders = [node for node in PreOrderIter(self.hierarchy) if node.docType[0].startswith('x')]
       labels = ['/'.join(node.name for node in (*node.ancestors, node)) for node in folders]
+      labels = [f'{label}   ({node.fPath})' if labels.count(label)>1 else label for label, node in zip(labels, folders)]
       selectedFolder = self.projID                                             # use project id as the default
       # if the user has selected another folder, use that as default
       if self.tree is not None and self.tree.currentIndex().isValid():
@@ -237,12 +238,6 @@ class Project(Widget):
     elif commandType is Command.EDIT:
       self.comm.formDoc.emit({'id':self.docProj['id']})
       self.change(self.projID,'')
-      #collect information and then change
-      oldPath = self.comm.basePath/self.docProj['branch'][0]['path']
-      if oldPath.is_dir():
-        newPath = self.comm.basePath/createDirName(self.docProj, 0, self.comm.basePath)
-        if oldPath != newPath:
-          oldPath.rename(newPath)
       self.comm.changeSidebar.emit('redraw')
     elif commandType is Command.SHOW_IN_DETAILS:
       self.comm.changeDetails.emit(DetailContext(self.projID, origin=DetailOrigin.PROJECT))
@@ -475,8 +470,9 @@ class Project(Widget):
       item (QStandardItem): item changed, new location
     """
     meta = item.data(self.metaRole)
-    if not isinstance(meta, dict):
+    if not self.isDropping or not isinstance(meta, dict):
       return
+    self.isDropping = False                                         # first change of a drop is the moved item
     # gather old information
     stackOld = meta['hierStack'].split('/')[:-1]
     docID    = meta['hierStack'].split('/')[-1]
@@ -491,14 +487,13 @@ class Project(Widget):
       stackNew.append(docIDj)
     stackNew = [self.projID] + stackNew[::-1]                                      #add project id and reverse
     childNew = item.row()
-    # compare
     logging.debug('Change project: docID %s | old stack %s child %i | new stack %s child %i'\
                   , docID, str(stackOld), childOld, str(stackNew), childNew)
-    if stackOld==stackNew and childOld==childNew:                                #nothing changed, just redraw
-      return
     self.comm.uiRequestTask.emit(Task.MOVE_LEAVES, {'docID':docID, 'stackOld':stackOld, 'stackNew':stackNew,
-                                                    'childOld':childOld, 'childNew':childNew})
-    item.setData(item.data() | {'hierStack': '/'.join(stackNew+[docID]), 'childNum':childNew})
+                                                    'childOld':childOld, 'childNew':childNew, 'showAll':self.showAll,
+                                                    'fileName':meta['fPath'].split('/')[-1]})
+    self.docIDHighlight = docID
+    self.comm.uiRequestHierarchy.emit(self.projID, self.showAll)# locations of this item and its children are new
     return
 
 

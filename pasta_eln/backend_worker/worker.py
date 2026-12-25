@@ -17,7 +17,6 @@ from anytree import Node
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import QMessageBox
 from ..text_tools.handle_dictionaries import expandDocID2tupleInDict, flatten
-from ..text_tools.string_changes import createDirName
 from .backend import Backend
 from .dataverse import DataverseClient
 from .elab_ftw_sync import MERGE_LABELS, Pasta2Elab
@@ -31,7 +30,7 @@ class Task(Enum):
   """Tasks that can be used in BackendWorker"""
   ADD_DOC        = (1 , '')                                        #keys: hierStack, docType, doc
   EDIT_DOC       = (2 , '')                                        #keys: doc, newProjID
-  MOVE_LEAVES    = (3 , '')                                        #keys: docID, stackOld, stackNew, childOld, childNew
+  MOVE_LEAVES    = (3 , '')          #keys: docID, stackOld, stackNew, childOld, childNew, [showAll, fileName]
   DROP_EXTERNAL  = (4 , 'Importing files and folders:')            #keys: docID, items, addToExisting
   HIDE_SHOW      = (5 , '')                                        #keys: docID
   SET_GUI        = (6 , '')                                        #keys: docID, gui
@@ -203,21 +202,15 @@ class BackendWorker(QObject):
           self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
 
       elif task is Task.EDIT_DOC      and set(data.keys())=={'doc','newProjID'}:
-        # update the path, if the project changed
-        if data['newProjID'] and 'branch' in data['doc'] and len(data['doc']['branch'][0]['stack'])>0 and \
-           data['doc']['branch'][0]['stack'][0]!=data['newProjID'][0]:                  #only if project changed
-          if data['doc']['branch'][0]['path'] is None:
-            newPath    = ''
-          else:
-            oldPath = self.backend.basePath/data['doc']['branch'][0]['path']
-            parentPath = self.backend.db.getDoc(data['newProjID'][0])['branch'][0]['path']
-            newPath = f'{parentPath}/{oldPath.name}'
-          data['doc']['branch'][0] = {'stack':[] if data['newProjID'][0]=='NONE' else [data['newProjID'][0]],
-                                      'path':newPath or None, 'child':9999, 'show':[True,True]}
-        # update the doc in the database
         doc = self.backend.db.getDoc(data['doc']['id'])
-        if '_projectID' in data['doc']:
-          del data['doc']['_projectID']
+        branch = doc['branch'][0]
+        stackNew = [] if data['newProjID']==['NONE'] else data['newProjID']
+        if data['newProjID'] and branch['stack'][:1]!=stackNew:                # project changed: append there
+          self.backend.moveItem(doc['id'], branch['stack'], stackNew, 9999, fileName=Path(branch['path'] or '').name)
+          doc = self.backend.db.getDoc(doc['id'])
+        # update the doc in the database
+        data['doc'].pop('branch', None)                            # location: only the database is up-to-date
+        data['doc'].pop('_projectID', None)
         doc.update(data['doc'])
         doc = cast(dict[str, Any], flatten(doc, True))
         self.backend.editData(doc)
@@ -225,45 +218,9 @@ class BackendWorker(QObject):
         expandDocID2tupleInDict(doc, self.backend.db)
         self.beSendDoc.emit(doc)                                                # send updated doc back to GUI
 
-      elif task is Task.MOVE_LEAVES and set(data.keys())=={'docID','stackOld','stackNew','childOld','childNew'}:
-        doc = self.backend.db.getDoc(data['docID'])
-        branchOldList= [i for i in doc['branch'] if i['stack']==data['stackOld']]
-        if len(branchOldList)!=1:
-          logging.error('Cannot move leaves: %s has no branch with stack %s', doc['id'], data['stackOld'], exc_info=True)
-          return
-        branchOld = branchOldList[0]
-        if branchOld['path'] is not None and not branchOld['path'].startswith('http'):
-          parentDir = Path(self.backend.db.getDoc(data['stackNew'][-1])['branch'][0]['path'])
-          if doc['type'][0][0]=='x':
-            dirNameNew= createDirName(doc, data['childNew'], parentDir)# create path name: do not create directory on disk yet
-          else:
-            dirNameNew= Path(branchOld['path']).name                                              # use old name
-          pathNew = (parentDir / dirNameNew).as_posix()
-        else:
-          pathNew = branchOld['path']
-        siblingsNew = self.backend.db.getView('viewHierarchy/viewHierarchy', startKey='/'.join(data['stackNew']))#sorted by docID
-        siblingsNew = [i for i in siblingsNew if len(i['key'].split('/'))==len(data['stackNew'])+1]
-        childNums   = [f"{i['value'][0]:05d}{i['id']}{idx}" for idx,i in enumerate(siblingsNew)]
-        siblingsNew = [x for _, x in sorted(zip(childNums, siblingsNew))]  #sorted by childNum 1st and docID 2nd
-        # --- CHANGE ----
-        # change new siblings
-        for idx, line in reversed(list(enumerate(siblingsNew))):
-          shift = 1 if idx>=data['childNew'] else 0#shift those before the insertion point by 0 and those after by 1
-          if line['id']==data['docID'] or line['value'][0]==idx+shift:#ignore this id & those that are correct already
-            continue
-          self.backend.db.updateBranch(docID=line['id'], branch=line['value'][4], child=idx+shift)
-        # change item in question
-        self.backend.db.updateBranch(docID=data['docID'], branch=-99, stack=data['stackNew'], path=pathNew,
-                                     child=data['childNew'], stackOld=data['stackOld']+[data['docID']])
-        # change old siblings
-        siblingsOld = self.backend.db.getView('viewHierarchy/viewHierarchy', startKey='/'.join(data['stackOld']))#sorted by docID
-        siblingsOld = [i for i in siblingsOld if len(i['key'].split('/'))==len(data['stackOld'])+1]
-        childNums   = [f"{i['value'][0]:05d}{i['id']}{idx}" for idx,i in enumerate(siblingsOld)]
-        siblingsOld = [x for _, x in sorted(zip(childNums, siblingsOld))]#sorted by childNum 1st and docID 2nd
-        for idx, line in enumerate(siblingsOld):
-          if line['value'][0]==idx:                  #ignore id in question and those that are correct already
-            continue
-          self.backend.db.updateBranch(  docID=line['id'], branch=line['value'][4], child=idx)
+      elif task is Task.MOVE_LEAVES and set(data.keys())-{'showAll','fileName'}=={'docID','stackOld','stackNew','childOld','childNew'}:
+        self.backend.moveItem(data['docID'], data['stackOld'], data['stackNew'], data['childNew'],
+                              data.get('showAll', True), data.get('fileName', ''))
 
       elif task is Task.DROP_EXTERNAL and set(data.keys())=={'docID','items','addToExisting'}:
         doc = self.backend.db.getDoc(data['docID'])

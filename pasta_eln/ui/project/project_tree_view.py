@@ -210,7 +210,7 @@ class TreeView(QTreeView):
       self.setCurrentIndex(item.index())
       # scroll now and again when all item heights are known (ProjectLeafRenderer.onGetDoc)
       self.scrollTarget = QPersistentModelIndex(item.index())
-      QTimer.singleShot(100, lambda: self.scrollTo(item.index(), QAbstractItemView.ScrollHint.PositionAtCenter))
+      QTimer.singleShot(100, self, lambda: self.scrollTo(item.index(), QAbstractItemView.ScrollHint.PositionAtCenter))
     return
 
 
@@ -285,7 +285,9 @@ class TreeView(QTreeView):
           if docIDchild == sourceDocID:
             QMessageBox.critical(self, 'Drop error', 'You cannot drop this item here because a copy already exists.')
             return
+      self.aParentWidget.isDropping = True
       super().dropEvent(event)
+      self.aParentWidget.isDropping = False
     else:
       logging.error('Drop unknown data: %s', event.mimeData().formats(), exc_info=True)
     return

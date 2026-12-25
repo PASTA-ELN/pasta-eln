@@ -120,7 +120,6 @@ class Form(QDialog):
     self.keyValueLabel                        = QLabel()
     self.projectComboBox                      = QComboBox()
     self.skipKeys  = ['image','metaVendor','metaUser','dataHash','extractorHash','._projectID','._ids','.name','.elnIdentifier']
-    self.allHidden                            = False
     self.keyLabels: list[QLineEdit]           = []
     self.values:    list[QLineEdit]           = []
     self.imageL:QLayout|None                  = None
@@ -532,8 +531,6 @@ class Form(QDialog):
     bodyLayout.addWidget(self.advancedSection)
     advancedLayout = self.advancedSection.formL
     if self.allowProjectChange:
-      if not self.allowProjectUnassign and self.projectComboBox.count() > 1:
-        self.projectComboBox.removeItem(0)
       advancedLayout.addRow('Project', self.projectComboBox)
     if self.allowDocTypeChange:
       self.docTypeComboBox = QComboBox()
@@ -557,7 +554,8 @@ class Form(QDialog):
       return
     filenames = [Path(path).name for path in paths]
     if self.doc['type'][0].startswith('x'):
-      differs = any(createDirName(self.doc, branch['child'], Path(branch['path']).parent).casefold() != filename.casefold()
+      differs = any(createDirName(self.doc, branch['child'], Path(branch['path']).parent,
+                                  self.comm.basePath).casefold() != filename.casefold()
                     for branch, filename in zip(self.doc['branch'], filenames))
     else:
       name = nameInput.text().casefold()

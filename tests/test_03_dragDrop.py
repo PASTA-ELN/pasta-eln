@@ -64,7 +64,9 @@ def test_simple(qtbot, caplog, request):
     validChoices     = range(targetParent.rowCount()+1)
     targetChildRow   = validChoices[choices.pop(0)%len(validChoices)]
     print('  ',sourceItem.data(),'->\n  ', targetParent.data(),'   child', targetChildRow)
+    window.isDropping = True
     targetParent.setChild(targetChildRow, sourceItem)
+    window.isDropping = False
     verify(qtbot, comm, projID, epoch, choiceString)
 
   # close everything
