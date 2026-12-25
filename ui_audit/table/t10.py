@@ -12,7 +12,7 @@ def main():
     for k,r in enumerate(rows): QTest.mouseClick(g.table.viewport(),Qt.LeftButton,Qt.ControlModifier if k else Qt.NoModifier,g.table.visualRect(g.table.model().index(r,1)).center()); wait(ms=80)
   S=lambda: db("SELECT name,show FROM main JOIN branches USING(id) WHERE name IN ('alpha','bravo')")
   # hide both rows of alpha
-  selR([i for i,x in enumerate(R()) if x[1]=='alpha']); print('sel',len(g.selectedDocumentIds())); menu(g.actionMenu,'Hide/show'); settle(); print('hide twice',S())
+  selR([i for i,x in enumerate(R()) if x[1]=='alpha']); print('sel',sum(g.model.checkedRows)); menu(g.actionMenu,'Hide/show'); settle(); print('hide twice',S())
   selR([i for i,x in enumerate(R()) if x[1]=='bravo'][:1]); menu(g.actionMenu,'Hide/show'); settle(); print('hide one',S(),R())
   # group edit from tags
   selR([i for i,x in enumerate(R()) if x[1] in('alpha','bravo') and x[0]=='red']); before=db("SELECT name,type,comment FROM main WHERE name IN ('alpha','bravo')")

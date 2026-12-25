@@ -8,7 +8,7 @@
 #
 #  You should have received a copy of the license with this file. Please refer the license file for more information
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QStyleOptionViewItem
 
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QStyleOptionViewItem
 def isClickWithinBounds(event: QEvent,
                         option: QStyleOptionViewItem) -> bool:
   """
-  Check if the click event happened within the rect area of the QStyleOptionViewItem
+  Check if the left-click event happened within the rect area of the QStyleOptionViewItem
   Args:
     event (QEvent): Mouse event captured from the view
     option (QStyleOptionViewItem): Option send during the edit event
@@ -25,7 +25,7 @@ def isClickWithinBounds(event: QEvent,
   """
   if (event and option
       and event.type() == QEvent.Type.MouseButtonRelease
-      and isinstance(event, QMouseEvent)):
+      and isinstance(event, QMouseEvent) and event.button() == Qt.MouseButton.LeftButton):
     e = QMouseEvent(event)
     clickX = e.x()
     clickY = e.y()

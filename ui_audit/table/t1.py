@@ -6,7 +6,7 @@ def main():
   def box(n,mod=Qt.NoModifier):
     i=cell(t,n,0); r=t.table.visualRect(i); o=QStyleOptionViewItem(); t.table.initViewItemOption(o); o.rect=r; o.features|=QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
     p=t.table.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,o,t.table).center()
-    QTest.mouseClick(t.table.viewport(),Qt.LeftButton,mod,p); wait(ms=150); print('box',n,p,'checked',checked(t),'selected',selrows(t),t.selectedDocumentIds()!=[])
+    QTest.mouseClick(t.table.viewport(),Qt.LeftButton,mod,p); wait(ms=150); print('box',n,p,'checked',checked(t),'selected',selrows(t),any(t.model.checkedRows))
   box('alpha'); box('charlie'); box('charlie'); box('bravo',Qt.ControlModifier); box('bravo',Qt.ControlModifier)
   select(t,'alpha'); print('sel alpha',checked(t),selrows(t))
   box('charlie'); shot(w,'table_box')

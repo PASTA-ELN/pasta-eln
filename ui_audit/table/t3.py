@@ -23,7 +23,7 @@ def main():
       on_modal(se,Form); btn(d,'Save').click()
   on_modal(se,Form); menu(t.actionMenu,'Edit sequentially'); settle(); print(seen); print(*S(),sep='\n')
   # nothing selected
-  t.refresh(); settle(); print('none',t.selectedDocumentIds())
+  t.refresh(); settle(); print('none',any(t.model.checkedRows))
   for a in ('Edit group','Edit sequentially','Hide/show','Rerun','Export selected','Remove selected'): menu(t.actionMenu,a); settle(); print(a,'enabled w/o selection; modal',QApplication.activeModalWidget())
   finish(comm,w)
 if __name__=='__main__': main()

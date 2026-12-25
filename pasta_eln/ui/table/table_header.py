@@ -88,7 +88,7 @@ class TableHeader(QDialog):
     """
     if query == self.viewQuery and not data.empty:
       value = data.iloc[0, 0]
-      self.selected = [column.removeprefix('.') for column in value.split(',')] if value else ['name']
+      self.selected = list(dict.fromkeys(column.removeprefix('.') for column in value.split(','))) if value else ['name']
       self.available.update(self.selected)
       self.paint()
     elif query == self.propertiesQuery and not data.empty:
@@ -157,7 +157,7 @@ class TableHeader(QDialog):
       index (int): The index of the property to add
     """
     if name:= self.propertyName.itemText(index):
-      column = f'{self.propertyGroup.currentText()}.{name}'
+      column = f'{self.propertyGroup.currentText()}.{name}'.removeprefix('.')
       if column not in self.selected:
         self.selected.append(column)
         self.paint()
