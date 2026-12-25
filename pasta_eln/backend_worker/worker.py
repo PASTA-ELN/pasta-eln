@@ -443,11 +443,6 @@ class BackendWorker(QObject):
         self.beSendSQL.emit(task['cmd'], df)
       else:
         logging.error('Unknown SQL task %s', task)
-      if  task['type']=='one' and 'UPDATE properties' in task['cmd'] and 'id' in task['cmd']:#send from form during key-change
-        docID = task['cmd'].split("id='")[1].split("'")[0]
-        doc = self.backend.db.getDoc(docID)
-        expandDocID2tupleInDict(doc, self.backend.db)
-        self.beSendDoc.emit(doc)                                                # send updated doc back to GUI
     self.backend.db.connection.commit()
 
 

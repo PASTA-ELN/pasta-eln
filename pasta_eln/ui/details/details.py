@@ -1,5 +1,6 @@
 """ This Widget is the right sidebar that shows the details of the currently selected item """
 from __future__ import annotations
+import json
 import re
 from enum import Enum
 from pathlib import Path
@@ -7,8 +8,9 @@ from typing import Any, Literal, overload
 from PySide6.QtCore import QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QFontMetrics, Qt
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QMessageBox, QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget
+from pasta_eln.addons import waitForBackend
 from pasta_eln.backend_worker.worker import Task
-from pasta_eln.constants import SORTED_DB_KEYS
+from pasta_eln.constants import SORTED_DB_KEYS, SQLiteTranslationDict
 from pasta_eln.text_tools.string_changes import createDirName
 from pasta_eln.ui.details.add_attachment_dialog import AddAttachmentDialog
 from pasta_eln.ui.details.attachment_view import AttachmentView
@@ -19,7 +21,7 @@ from pasta_eln.ui.details.resize_image import ResizeImage
 from pasta_eln.ui.gui_actions import action as addAction
 from pasta_eln.ui.gui_communicate import Communicate
 from pasta_eln.ui.gui_style import SPACE, Button, ButtonStyle, CollapsibleSection, Label, Widget, clearLayout
-from pasta_eln.ui.message_dialog import showMessage
+from pasta_eln.ui.message_dialog import MessageDialog, showMessage
 from pasta_eln.ui.palette import nameColor
 
 
@@ -289,6 +291,7 @@ class Details(Widget):
       markerPath = sourcePath / self.ignoreScanMarker
       label = 'Include folder in scans' if markerPath.is_file() else 'Exclude folder from scans'
       addAction(label, self, Command.TOGGLE_SCAN, self.actionsMenu)
+    addAction('Show history', self,  Command.SHOW_HISTORY, self.actionsMenu)
     addAction('Hide item', self,     Command.HIDE_ITEM,    self.actionsMenu)
     addAction('Close details', self, Command.HIDE_DETAILS, self.actionsMenu)
     self.actionsMenu.addSeparator()
@@ -357,6 +360,29 @@ class Details(Widget):
       if dialog.exec():
         location, attachmentID, remark = dialog.selectedAttachment()
         self.addAttachment(location, attachmentID, remark)
+    elif commandType is Command.SHOW_HISTORY:
+      sqlCmd = 'SELECT date, change FROM changes WHERE id=? ORDER BY date DESC'
+      try:
+        _, df = waitForBackend(self.comm.backendThread.worker.beSendSQL,
+                    lambda: self.comm.uiSendSQL.emit([{'type':'get_df', 'cmd':sqlCmd, 'list':[self.docID]}]),
+                    lambda cmd, _: cmd == sqlCmd)
+      except TimeoutError as error:
+        showMessage(self, 'Error', str(error), 'Critical')
+        return
+      history:dict[str,Any] = {}
+      for date, change in df.itertuples(index=False):
+        for key, value in json.loads(change).items():
+          if key in ('dateModified','client','user'):                                 # change with every save
+            continue
+          text = '(image)' if key == 'image' else '/'.join(value) if key == 'type' else str(value)
+          for new, old in SQLiteTranslationDict.items():
+            text = text.replace(old, new)
+          history.setdefault(date[:19].replace('T', ' '), []).append(f'{key.removeprefix(".")}: {text}')
+      if history:
+        MessageDialog(self, 'History: previous values', history, minWidth=600,
+                      style='QScrollArea{min-height:400px}').exec()
+      else:
+        showMessage(self, 'History', 'This item was not changed so far.')
     elif commandType is Command.HIDE_ITEM:
       self.comm.uiRequestTask.emit(Task.HIDE_SHOW, {'docID': self.docID})
       self.comm.changeDetails.emit(DetailContext())
@@ -472,3 +498,4 @@ class Command(Enum):
   REMOVE               = 11
   TOGGLE_SCAN          = 12
   ADD_ATTACHMENT       = 13
+  SHOW_HISTORY         = 14

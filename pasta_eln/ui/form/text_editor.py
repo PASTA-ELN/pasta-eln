@@ -104,35 +104,22 @@ class TextEditor(QPlainTextEdit):
     Args:
       moveUp (bool): Whether to move the selected lines towards the document start. Else move down
     """
-    # define cursor; initial start and end position
-    cursor = self.textCursor()                                                   # Get the current text cursor
-    if not cursor.hasSelection():                    # Expand selection to full lines if there is no selection
-      cursor.movePosition(QTextCursor.StartOfBlock, QTextCursor.KeepAnchor)       # type: ignore[attr-defined]
-    start = cursor.selectionStart()
-    end = cursor.selectionEnd()
-
-    # Move the cursor to the start of the first selected line
-    cursor.setPosition(start)
-    cursor.movePosition(QTextCursor.StartOfBlock)                                 # type: ignore[attr-defined]
-    startBlockPos = cursor.position()                             # Store the start of the first selected line
-
-    # Move the cursor to the end of the last selected line
-    cursor.setPosition(end)
-    if cursor.atBlockStart() and start != end:                    # Adjust selection if it ends at a new block
-      cursor.movePosition(QTextCursor.PreviousBlock)                              # type: ignore[attr-defined]
-    cursor.movePosition(QTextCursor.EndOfBlock)                                   # type: ignore[attr-defined]
-    endBlockPos = cursor.position()                                  # Store the end of the last selected line
-
-    # Select the entire block of selected lines
-    cursor.setPosition(startBlockPos)
-    cursor.setPosition(endBlockPos+1, QTextCursor.KeepAnchor)                     # type: ignore[attr-defined]
-    selectedText = cursor.selection().toPlainText()                                    # Get the selected text
-    cursor.removeSelectedText()
-
-    # Move to the previous / next block (line above/below the selected text)
-    cursor.setPosition(startBlockPos)
-    if cursor.atStart():                                 # If we are at the very first line, we cannot move up
+    cursor = self.textCursor()
+    anchor, position = cursor.anchor(), cursor.position()
+    first  = self.document().findBlock(cursor.selectionStart())
+    last   = self.document().findBlock(cursor.selectionEnd())
+    if first != last and cursor.selectionEnd() == last.position():     # selection ends at start of a new line
+      last = last.previous()
+    other  = first.previous() if moveUp else last.next()
+    if not other.isValid():                                         # first line cannot move up, last not down
       return
-    cursor.movePosition(QTextCursor.PreviousBlock if moveUp else QTextCursor.NextBlock)# type: ignore[attr-defined]
-    cursor.insertText(selectedText)                             # Replace the previous line with selected text
-    return
+    top, bottom = (other, last) if moveUp else (first, other)
+    cursor.setPosition(top.position())
+    cursor.setPosition(bottom.position()+bottom.length()-1, QTextCursor.MoveMode.KeepAnchor)
+    lines  = cursor.selectedText().split('\u2029')                                       # Qt's line separator
+    shift  = -other.length() if moveUp else other.length()
+    cursor.insertText('\n'.join(lines[1:]+lines[:1] if moveUp else lines[-1:]+lines[:-1]))
+    end    = self.document().characterCount()-1
+    cursor.setPosition(min(anchor+shift, end))
+    cursor.setPosition(min(position+shift, end), QTextCursor.MoveMode.KeepAnchor)
+    self.setTextCursor(cursor)                                         # same text stays selected: can move on

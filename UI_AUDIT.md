@@ -709,7 +709,8 @@ One theme per session, data loss first. Issues without a **Decision** line are p
 **What you do:** Edit an item, then More > Show all fields<br>
 **What happens:** The fields shown in the form are missing<br>
 **Cause:** They are removed from the data beforehand (`form.py:504`)<br>
-**Similar:** In group edit, it fails with an error
+**Similar:** In group edit, it fails with an error<br>
+**Decision:** Remove it from the form: Details shows all fields. The change history moves to Details > Actions > Show history
 
 ### 101. Errors without a message in the configuration
 
