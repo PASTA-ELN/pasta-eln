@@ -6,7 +6,7 @@ def pick(label_index=None,cancel=False,label=None):
     if label_index is not None: c.setCurrentIndex(label_index)
     btn(d,'Cancel' if cancel else 'OK').click()
   on_modal(h,QInputDialog)
-def imp(w,files): FILES.append(([str(f) for f in files],'')); [a for a in w.projectActions if 'Import files' in a.text()][0].trigger(); settle()
+def imp(w,files): FILES.append(([str(f) for f in files],'')); [a for a in w.projectActions if 'Add files' in a.text()][0].trigger(); settle()
 def main():
   comm,w=start(); w.resize(1600,3000); settle(); auto(); watch(comm)
   A='This is an example task'

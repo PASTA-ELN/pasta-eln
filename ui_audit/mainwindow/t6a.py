@@ -12,5 +12,5 @@ def main():
   def h(d): d.accept()
   FILES.append(([str(a)],'')); on_modal(h, QInputDialog)
   QTimer.singleShot(12000, lambda: finish())
-  trig(w,'Import files…'); wait(ms=14000)
+  trig(w,'Add files…'); wait(ms=14000)
 if __name__=='__main__': main()

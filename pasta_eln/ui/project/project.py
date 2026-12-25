@@ -219,7 +219,8 @@ class Project(Widget):
     """
     commandType = command if isinstance(command, Command) else command[0]
     payload = [] if isinstance(command, Command) else command[1:]
-    if commandType is Command.IMPORT_FILES:
+    if commandType is Command.ADD_FILES:
+      # alternative to file-manager use+scan and to drag-and-drop: user selects files and they are then insert
       folders = [node for node in PreOrderIter(self.hierarchy) if node.docType[0].startswith('x')]
       labels = ['/'.join(node.name for node in (*node.ancestors, node)) for node in folders]
       labels = [f'{label}   ({node.fPath})' if labels.count(label)>1 else label for label, node in zip(labels, folders)]
@@ -230,7 +231,7 @@ class Project(Widget):
         if item is not None and item.data()['docType'][0].startswith('x'):
           selectedFolder = item.data()['hierStack'].split('/')[-1]
       current = next((index for index, node in enumerate(folders) if node.id == selectedFolder), 0)
-      label, accepted = QInputDialog.getItem(self, 'Import files', 'Destination folder', labels, current, False)
+      label, accepted = QInputDialog.getItem(self, 'Add files', 'Copy files into folder', labels, current, False)
       if accepted:
         folder = folders[labels.index(label)]
         self.comm.uiRequestTask.emit(Task.DROP_EXTERNAL,
@@ -537,4 +538,4 @@ class Command(Enum):
   SHOW_DETAILS      = 7
   ADD_CHILD         = 8
   ADD_ON            = 10
-  IMPORT_FILES      = 11
+  ADD_FILES         = 11

@@ -68,7 +68,7 @@ class MainWindow(QMainWindow):
     menu = self.menuBar()
     projectMenu = menu.addMenu('&Project')
     self.projectActions = [
-        action('Import files…',            self, Command.IMPORT_FILES, projectMenu),
+        action('Add files…',               self, Command.ADD_FILES, projectMenu),
         action('&Export project as ELN',   self, Command.EXPORT_ELN,   projectMenu),
         action('&Import ELN into project', self, Command.IMPORT_ELN,   projectMenu),
         action('&Upload project to repository', self, Command.REPOSITORY, projectMenu),
@@ -235,16 +235,16 @@ class MainWindow(QMainWindow):
     # file menu
     commandType = command if isinstance(command, Command) else command[0]
     payload = [] if isinstance(command, Command) else command[1:]
-    projectCommands = (Command.IMPORT_FILES, Command.EXPORT_ELN, Command.IMPORT_ELN, Command.REPOSITORY,
+    projectCommands = (Command.ADD_FILES, Command.EXPORT_ELN, Command.IMPORT_ELN, Command.REPOSITORY,
                        Command.DELETE_PROJECT)
     if commandType in projectCommands and not self.comm.projectID:
       logging.critical('Open a project before using this action.')
       return
-    if commandType is Command.IMPORT_FILES:
-      fileNames, _ = QFileDialog.getOpenFileNames(self, 'Import files', str(Path.home()), 'All files (*)')
+    if commandType is Command.ADD_FILES:
+      fileNames, _ = QFileDialog.getOpenFileNames(self, 'Add files', str(Path.home()), 'All files (*)')
       project = self.body.tabWidget.widget(0)
       if fileNames and isinstance(project, Project):
-        project.execute([ProjectCommand.IMPORT_FILES, fileNames])
+        project.execute([ProjectCommand.ADD_FILES, fileNames])
     elif commandType is Command.EXPORT_ELN:
       fileName = QFileDialog.getSaveFileName(self, 'Export project as ELN', str(Path.home()), '*.eln')[0]
       if fileName != '':
@@ -388,4 +388,4 @@ class Command(Enum):
   SYNC_SEND_ALL  = 22
   SYNC_GET_ALL   = 23
   DELETE_PROJECT = 24
-  IMPORT_FILES   = 25
+  ADD_FILES      = 25

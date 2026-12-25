@@ -31,9 +31,9 @@ def main():
   # import files
   from PySide6.QtWidgets import QInputDialog
   a=TMP/'note one.txt'; a.write_text('hello'); b=TMP/'b.csv'; b.write_text('1,2\n3,4\n')
-  FILES.append(([str(a),str(b)],'')); on_modal(lambda d:d.reject(), QInputDialog); trig(w,'Import files…'); settle(); n=db('select count(*) from main')
+  FILES.append(([str(a),str(b)],'')); on_modal(lambda d:d.reject(), QInputDialog); trig(w,'Add files…'); settle(); n=db('select count(*) from main')
   print('import files cancelled at folder', n, CALLS[-1])
-  store.clear(); FILES.append(([str(a),str(b)],'')); on_modal(lambda d:d.accept(), QInputDialog); msg(store); trig(w,'Import files…'); wait(lambda: store); settle(); wait(ms=600)
+  store.clear(); FILES.append(([str(a),str(b)],'')); on_modal(lambda d:d.accept(), QInputDialog); msg(store); trig(w,'Add files…'); wait(lambda: store); settle(); wait(ms=600)
   print(store, db('select count(*) from main'), db("select path from branches where path like '%note one%' or path like '%b.csv'"))
   print('tree shows', [n.name for n in PreOrderIter(p.hierarchy)][-4:], CALLS[-1])
   # broken file

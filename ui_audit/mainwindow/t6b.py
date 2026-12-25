@@ -13,6 +13,6 @@ def main():
     QTimer.singleShot(500,tick)
   tick()
   FILES.append(([str(a)],'')); on_modal(lambda d:d.accept(), QInputDialog)
-  trig(w,'Import files…'); wait(ms=9000)
+  trig(w,'Add files…'); wait(ms=9000)
   finish(comm,w)
 if __name__=='__main__': main()

@@ -53,6 +53,7 @@ For coverage-guided iteration, use `python -c "import releaseVersion; raise Syst
 
 - Prefer standard PySide6 widgets and `palette.py`; style only for readability or a clear need. Use icon plus text when practical, and check light/dark themes with empty, short, and long content. Theme changes require reload.
 - Use uppercase names for file types in user-visible text (for example, CSV and ELN); retain lowercase extensions only where required by filenames, filters, or APIs.
+- **Names in the code match the names in the GUI**, e.g. “Add files…” is `ADD_FILES`. Get there slowly: when a GUI name changes, rename its command in the same step; do not start separate renaming sweeps.
 - “Details” is the name of the Details pane; preserve that capitalization in user-visible references.
 - Visibility controls should use state-specific labels when clear; otherwise use “Hide/show”. Prefer “Select” over “Choose”.
 - Keep project, table, sample, and edit/view context clear. Important actions should be visible, low-click, and usually available by context menu. Prefer native Qt behaviour, resilient layouts, and resizable columns.

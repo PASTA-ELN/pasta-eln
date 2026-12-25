@@ -37,7 +37,7 @@ The following table gives the shortest route to the most common tasks.
    Add a project,Click **+** in the Projects area
    Add a folder,Use **Add subfolder** or the project-tree context menu
    Add an item,Use the project-tree context menu: **Add item**
-   Import files,Use **Project > Import file(s)** or drag files onto a folder
+   Add files,Use **Project > Add files…** or drag files onto a folder
    Scan files,Use the project **More > Scan** menu or **Scan folder** in the project-tree context menu
    Edit metadata,Select an item and choose **Edit** in the Details pane
    Configure data types,Use **Project group > Configure > Item type editor**
