@@ -458,6 +458,7 @@ class SqlLiteDB:
     dataNew['client'] = tracebackString(False, f'updateDoc:{docID}')
     if 'edit' in dataNew:                                                                           #if delete
       dataNew = {'id':dataNew['id'], 'branch':dataNew['branch'], 'user':dataNew['user'], 'externalId':dataNew['externalId'], 'name':''}
+    dataNew.pop('_attachments', None)                                                   # have their own table
     changesDict:dict[str,Any]         = {}
     cursor = self.connection.cursor()
     cursor.row_factory = sqlite3.Row

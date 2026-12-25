@@ -4,6 +4,7 @@ CONNECT TO ALL THESE SIGNALS IN COMMUNICATE and UI
 
 import json
 import logging
+import re
 import shutil
 import tempfile
 import time
@@ -192,11 +193,17 @@ class BackendWorker(QObject):
         if data['hierStack'] and data['hierStack'][-1]:
           parentID  = data['hierStack'][-1]
           self.backend.cwd = Path(self.backend.db.getDoc(parentID)['branch'][0]['path'])
-        else:                                                                                          # project
+        else:                                                                                        # project
           self.backend.cwd = Path(self.backend.basePath)
         if '_projectID' in data['doc']:
           del data['doc']['_projectID']
+        unitsOf = data['doc'].pop('_unitsOf', '') #_unitsOf: ID of original item-lets duplicate get same units
         self.backend.addData(data['docType'], data['doc'], data['hierStack'])
+        if unitsOf:                                                        # duplicate: form sends only values
+          self.backend.db.cursor.execute('UPDATE properties SET unit=source.unit FROM properties AS source '
+                                         'WHERE properties.id=? AND source.id=? AND source.key=properties.key',
+                                         (data['doc']['id'], unitsOf))
+          self.backend.db.connection.commit()
         self.beSendDoc.emit(data['doc'])                                          # send updated doc back to GUI
         if data['docType']=='x0':
           self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
@@ -211,8 +218,20 @@ class BackendWorker(QObject):
         # update the doc in the database
         data['doc'].pop('branch', None)                            # location: only the database is up-to-date
         data['doc'].pop('_projectID', None)
+        doc.pop('_attachments', None)                                                   # have their own table
+        if data['doc'].pop('_groupEdit', False) and 'tags' in data['doc']:   # rating and tags are independent
+          rating = [tag for tag in data['doc']['tags'] if re.match(r'^_\d$', tag)]
+          if not rating or len(rating)==len(data['doc']['tags']):                   # only one of them entered
+            data['doc']['tags'] = data['doc']['tags'] + [tag for tag in doc['tags']
+                                                         if bool(re.match(r'^_\d$', tag)) != bool(rating)]
         doc.update(data['doc'])
         doc = cast(dict[str, Any], flatten(doc, True))
+        # keep the own unit of each property: form sends only values, getDoc fills in default units
+        self.backend.db.cursor.execute("SELECT key, unit FROM properties WHERE id=? AND unit!=''", (doc['id'],))
+        units = dict(self.backend.db.cursor.fetchall())
+        for key, value in doc.items():
+          if isinstance(value, tuple) or (value and key in units):
+            doc[key] = (value[0] if isinstance(value, tuple) else value, units.get(key, ''), '', '')
         self.backend.editData(doc)
         doc = self.backend.db.getDoc(data['doc']['id'])
         expandDocID2tupleInDict(doc, self.backend.db)
