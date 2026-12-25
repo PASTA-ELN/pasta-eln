@@ -126,7 +126,7 @@ def configuration(command:str, pathData:str) -> str:
 def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=None, projectGroup:str='research',
                 outputFormat:str='print') -> str:
   '''
-  Create example data after installation
+  Create example project; an existing example project is removed first, as 'Remove project' does
 
   Args:
     force (bool): force creation by removing content before creation
@@ -160,8 +160,11 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
     callbackPercent(2)
   ### CREATE PROJECTS AND SHOW
   outputString(outputFormat,'h2','CREATE EXAMPLE PROJECT AND SHOW')
-  backend.addData('x0', {'name': 'PASTAs Example Project', '.objective': 'Test if everything is working as intended.',
-                         '.status': 'active', 'comment': 'Can be used as reference or deleted', 'tags':['Important']})
+  dfProj = backend.db.getView('viewDocType/x0All')
+  for docID in dfProj[dfProj['name']=='PASTAs Example Project']['id']:          # replace the previous example
+    backend.removeItem(docID)
+  projID1 = backend.addData('x0', {'name': 'PASTAs Example Project', '.objective': 'Test if everything is working as intended.',
+                         '.status': 'active', 'comment': 'Can be used as reference or deleted', 'tags':['Important']})['id']
   if callbackPercent is not None:
     callbackPercent(3)
   outputString(outputFormat,'info', backend.output('x0'))
@@ -171,8 +174,6 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
 
   ### TEST PROJECT PLANING
   outputString(outputFormat,'h2','TEST PROJECT PLANING')
-  dfProj  = backend.db.getView('viewDocType/x0')
-  projID1 = list(dfProj['id'])[0]
   if callbackPercent is not None:
     callbackPercent(5)
   backend.changeHierarchy(projID1)
@@ -215,16 +216,15 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
   outputString(outputFormat,'h2','TEST WORKFLOWS')
   sopDir = backend.basePath/'CommonFiles'
   os.makedirs(sopDir, exist_ok=True)
-  with open(sopDir/'Example_SOP.md','w', encoding='utf-8') as fOut:
-    fOut.write('# Put sample in instrument\n# Do something\nDo not forget to\n- not do anything wrong\n- **USE BOLD LETTERS**\n')
+  if not (sopDir/'Example_SOP.md').is_file():                                        # keep the user's changes
+    (sopDir/'Example_SOP.md').write_text('# Put sample in instrument\n# Do something\nDo not forget to\n'
+                                         '- not do anything wrong\n- **USE BOLD LETTERS**\n', encoding='utf-8')
   if callbackPercent is not None:
     callbackPercent(13)
-  backend.addData('workflow/procedure', {'name': 'CommonFiles/Example_SOP.md', 'tags':['v1']})
+  procedureID = backend.addData('workflow/procedure', {'name': 'CommonFiles/Example_SOP.md', 'tags':['v1']})['id']
   if callbackPercent is not None:
     callbackPercent(14)
   outputString(outputFormat,'info',backend.output('workflow'))
-  df = backend.db.getView('viewDocType/workflow/procedure')
-  procedureID = df[df['name']=='Example_SOP.md']['id'].values[0]
   if callbackPercent is not None:
     callbackPercent(15)
   dataDirName2 = backend.basePath/backend.cwd
@@ -258,11 +258,8 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
 
   ### ADD DEVICES AND THEIR ATTACHMENTS
   outputString(outputFormat,'h2','ADD DEVICES AND ATTACHMENTS')
-  backend.addData('device', {'name': 'Big instrument', '.vendor':'Company A', '.model':'ABC-123', 'comment':'Instrument onto which attachments can be added'})
-  backend.addData('device/extension', {'name': 'Sensor', '.vendor':'Company B', '.model':'org.comp.98765', 'comment':'Attachment that increases functionality of big instrument'})
-  df = backend.db.getView('viewDocType/device')
-  idDevice = df[df['name']=='Big instrument']['id'].values[0]
-  idSensor = df[df['name']=='Sensor']['id'].values[0]
+  idDevice = backend.addData('device', {'name': 'Big instrument', '.vendor':'Company A', '.model':'ABC-123', 'comment':'Instrument onto which attachments can be added'})['id']
+  idSensor = backend.addData('device/extension', {'name': 'Sensor', '.vendor':'Company B', '.model':'org.comp.98765', 'comment':'Attachment that increases functionality of big instrument'})['id']
   backend.db.initAttachment(idDevice, 'Right side of instrument', 'device/extension')
   backend.db.addAttachment(idDevice, 'Right side of instrument',
          {'date':datetime.now().isoformat(),'remark':'Worked well','docID':idSensor,'user':'nobody'})
@@ -309,17 +306,17 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
   logging.info('Finished copy files 2')
   backend.scanProject(None, projID1)
   logging.info('Finished scan tree 2')
-  df = backend.db.getView('viewDocType/measurement')
+  df = backend.db.getView('viewDocType/measurement', startKey=projID1)
   docID = df[df['name']=='simple.png']['id'].values[0]
   doc   = backend.db.getDoc(docID)
-  doc['comment'] = '# File with two locations\n - The same file can be located in different locations across different projects within one project group.'\
+  doc['comment'] = doc['comment'] or '# File with two locations\n - The same file can be located in different locations across different projects within one project group.'\
                    '\n - Since it is the same file, they share the same metadata: same comment, same tags, ...'\
                    '\n# These .png files use the data-science concept of schemata and ontology\n - The files have a agreed upon name and a custom convenience name (i.e. in german or french)'\
                    '\n - The also have a PID / PURL to an ontology node.\n - Units are also supported, obviously.'
   backend.editData(doc)
   docID = df[df['name']=='simple.csv']['id'].values[0]
   doc   = backend.db.getDoc(docID)
-  doc['comment'] = '# These .csv files use the simple concept of units for metadata entries'
+  doc['comment'] = doc['comment'] or '# These .csv files use the simple concept of units for metadata entries'
   backend.editData(doc)
   outputString(outputFormat,'info',backend.output('measurement'))
 

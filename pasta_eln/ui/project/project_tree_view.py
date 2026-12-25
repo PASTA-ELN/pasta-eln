@@ -111,9 +111,8 @@ class TreeView(QTreeView):
         projectAddOnMenu = context.addMenu('Project add-ons')
         for label, description in projectAddOns.items():
           action(description, self, [Command.ADD_ON, label], projectAddOnMenu)
-    addItemMenu = context.addMenu('Add item')
-    addItemMenu.setEnabled(folder)
     if folder:
+      addItemMenu = context.addMenu('Add item')
       for docType, details in sorted(self.comm.docTypesTitles.items(), key=lambda item: item[1]['title'].casefold()):
         if not docType.startswith(('x', '-')):
           action(details['title'], self, [Command.ADD_ITEM, docType], addItemMenu)

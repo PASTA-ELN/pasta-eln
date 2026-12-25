@@ -310,47 +310,7 @@ class BackendWorker(QObject):
         self.beSendTaskReport.emit(task, msg, '', '')
 
       elif task is Task.DELETE_DOC   and  set(data.keys())=={'docID','stack'}:
-        # delete doc: possibly a folder or a project or a measurement
-        # delete database and rename folder
-        # - stack (str) includes the docID itself
-        doc = self.backend.db.getDoc(data['docID'])
-        if len(doc['branch'])==1 or not data['stack']:
-          branches = doc['branch']
-          doc = self.backend.db.remove(data['docID'])
-        else:
-          branches = [i for i in doc['branch'] if '/'.join(i['stack']+[data['docID']])==data['stack']]
-          if len(branches)!=1:
-            self.beSendTaskReport.emit(task, f'Cannot find location {data["stack"]} for item.', '', '')
-            return
-          self.backend.db.remove(data['docID'], data['stack'])
-        # rename on disk
-        renamedPaths = set()
-        for branch in branches:
-          if branch.get('path', None) is None or branch['path'] in renamedPaths:
-            continue
-          oldPath = self.backend.basePath/branch['path']
-          if not oldPath.exists():
-            continue
-          if oldPath.is_dir() and {i.name for i in oldPath.iterdir()} <= {'.id_pastaELN.json'}:# empty folder: remove
-            (oldPath/'.id_pastaELN.json').unlink(missing_ok=True)
-            oldPath.rmdir()
-            renamedPaths.add(branch['path'])
-            continue
-          newPath = oldPath.parent/f'trash_{oldPath.name}'
-          nextIteration = 1
-          while newPath.exists():
-            newPath = oldPath.parent/f'trash_{oldPath.name}_{nextIteration}'
-            nextIteration += 1
-          if oldPath != newPath:
-            oldPath.rename(newPath)
-            renamedPaths.add(branch['path'])
-        # go through children, remove from DB: include hidden children
-        for branch in branches:              # only remove branches inside deleted subtree; keep those in other projects
-          prefix = '/'.join(branch['stack']+[data['docID']])
-          children = self.backend.db.getView('viewHierarchy/viewHierarchyAll', startKey=prefix)
-          for docID in {line['id'] for line in children if line['id']!=data['docID']}:
-            self.backend.db.remove(docID, prefix)
-        # finish it
+        doc = self.backend.removeItem(data['docID'], data['stack'])
         if doc['type'][0]=='x0':
           self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
 
@@ -425,34 +385,42 @@ class BackendWorker(QObject):
 
       elif task is Task.EXTRACTOR_RERUN and set(data.keys())=={'docIDs','recipe'}:
         extractorJobs:list[dict[str,Any]] = []
+        failed:list[str] = []
         for docID in data['docIDs']:
           doc = self.backend.db.getDoc(docID)
           #any path is good since the file is the same everywhere; data-changed by reference
-          if doc['branch'][0]['path'] is not None:
-            if data['recipe']:
-              doc['type'] = data['recipe'].split('/')
+          if not doc['type'][0].startswith('x') and doc['branch'][0]['path'] is not None:    # skip if no file
             oldDocType = doc['type']
-            doc['type'] = doc['type'] if data['recipe'] else ['']    # no recipe: extractor determines docType
+            doc['type'] = data['recipe'].split('/')                  # no recipe: extractor determines docType
             if doc['branch'][0]['path'].startswith('http'):
               path = Path(doc['branch'][0]['path'])
             else:
               path = self.backend.basePath/doc['branch'][0]['path']
             job = self.backend.extractors.prepareJob(path, doc['type'], len(extractorJobs))
             if job is None:
+              failed.append(doc['name'])
               continue
-            job |= {'doc':doc, 'docID':docID, 'oldDocType':oldDocType}
+            job |= {'doc':doc, 'docID':docID, 'name':doc['name'], 'oldDocType':oldDocType}
             extractorJobs.append(job)
-        for job, doc in self.backend.extractors.applyResults(self.backend.extractors.runJobs(extractorJobs), extractorJobs):
-          if doc['type'][0] == job['oldDocType'][0]:
-            del doc['branch']                                                                      #don't update
-            self.backend.db.updateDoc(doc, job['docID'])
-          else:
-            branch = doc['branch'][0]
-            self.backend.db.remove( job['docID'] )
-            del doc['id']
-            doc['name'] = branch['path']
-            self.backend.addData('/'.join(doc['type']), doc, branch['stack'], runExtractors=False)
-        self.beSendTaskReport.emit(task, 'Extractors re-ran successfully', '', '')
+        results = self.backend.extractors.runJobs(extractorJobs)
+        successful = [i for i in results if i['status']=='ok']                  # failed: item stays as it was
+        for result, (job, doc) in zip(successful, self.backend.extractors.applyResults(successful, extractorJobs)):
+          if result['status']!='ok':                                        # extractor returned unusable data
+            continue
+          if doc['type'][0]=='' or (doc['type'][0]=='-' and job['oldDocType'][0]!='-'):# not identified: keep docType
+            doc['type'] = job['oldDocType']
+          doc['dateModified'] = datetime.now().isoformat()
+          del doc['branch']                                                                      #don't update
+          self.backend.db.updateDoc(doc, job['docID'])
+          self.returnDoc(job['docID'])                                          # send updated doc back to GUI
+        failed += [extractorJobs[i['id']]['name'] for i in results if i['status']!='ok']
+        numUpdated = sum(i['status']=='ok' for i in results)
+        msg = f'Extractors updated {numUpdated} of {len(data["docIDs"])} item(s).'
+        if numUpdated+len(failed) < len(data['docIDs']):
+          msg += '\n\nItems without a file were skipped.'
+        if failed:
+          msg += '\n\nThe extraction failed for these items, they were not changed:\n- '+'\n- '.join(failed)
+        self.beSendTaskReport.emit(task, msg, '', '')
 
       elif task is Task.OPEN_EXTERNAL and set(data.keys())=={'docID'}:
         doc   = self.backend.db.getDoc(data['docID'])

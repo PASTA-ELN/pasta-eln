@@ -110,7 +110,7 @@ class ConfigurationSetup(QWidget):
                                     QMessageBox.StandardButton.No)
       if button == QMessageBox.StandardButton.Yes:
         self.progressBar.show()
-        exampleData(True, self.callbackProgress)
+        exampleData(False, self.callbackProgress, self.comm.projectGroup)
         self.mainText = self.mainText.replace('- Example project', '- Example project was added')
       else:
         self.mainText = self.mainText.replace('- Example project', '- Example project was not added')

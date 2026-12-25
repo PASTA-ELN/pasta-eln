@@ -272,6 +272,59 @@ class Backend(CliMixin):
     return doc
 
 
+  def removeItem(self, docID:str, stack:str='') -> dict[str,Any]:
+    """
+    Remove an item, folder or project incl. its children from the database, and rename its file/folder to trash_...
+
+    Args:
+      docID (str): id of the item to remove
+      stack (str): only remove this location, / separated and including the docID; if empty, remove everywhere
+
+    Returns:
+      dict: document that was removed
+
+    Raises:
+      ValueError: item is not at this location
+    """
+    doc = self.db.getDoc(docID)
+    if len(doc['branch'])==1 or not stack:
+      branches = doc['branch']
+      doc = self.db.remove(docID)
+    else:
+      branches = [i for i in doc['branch'] if '/'.join(i['stack']+[docID])==stack]
+      if len(branches)!=1:
+        raise ValueError(f'Cannot find location {stack} for item.')
+      self.db.remove(docID, stack)
+    # rename on disk
+    renamedPaths = set()
+    for branch in branches:
+      if branch.get('path', None) is None or branch['path'] in renamedPaths:
+        continue
+      oldPath = self.basePath/branch['path']
+      if not oldPath.exists():
+        continue
+      if oldPath.is_dir() and {i.name for i in oldPath.iterdir()} <= {'.id_pastaELN.json'}:# empty folder: remove
+        (oldPath/'.id_pastaELN.json').unlink(missing_ok=True)
+        oldPath.rmdir()
+        renamedPaths.add(branch['path'])
+        continue
+      newPath = oldPath.parent/f'trash_{oldPath.name}'
+      nextIteration = 1
+      while newPath.exists():
+        newPath = oldPath.parent/f'trash_{oldPath.name}_{nextIteration}'
+        nextIteration += 1
+      if oldPath != newPath:
+        oldPath.rename(newPath)
+        renamedPaths.add(branch['path'])
+    # go through children, remove from DB: include hidden children
+    for branch in branches:        # only remove branches inside deleted subtree; keep those in other projects
+      prefix = '/'.join(branch['stack']+[docID])
+      children = self.db.getView('viewHierarchy/viewHierarchyAll', startKey=prefix)
+      for childID in {line['id'] for line in children if line['id']!=docID}:
+        self.db.remove(childID, prefix)
+    return doc
+
+
   ######################################################
   ### Disk directory/folder methods
   ######################################################

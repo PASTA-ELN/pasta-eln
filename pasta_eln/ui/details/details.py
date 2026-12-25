@@ -180,6 +180,9 @@ class Details(Widget):
     titleColor = nameColor(self.data.get('tags', []))
     self.titleLabel.setStyleSheet(f'color: {titleColor.name()};' if titleColor else '')
 
+    self.paintOpenMenu()
+    self.openButton.setVisible(not self.openMenu.isEmpty())            # no location, no file: nothing to view
+
     # BODY
     # clear old items
     self.contentText = None
@@ -244,13 +247,9 @@ class Details(Widget):
     self.openMenu.clear()
     if not self.docID:
       return
-    if self.context.origin is DetailOrigin.TABLE:
-      addAction('View in project', self, Command.OPEN_PROJECT, self.openMenu)
-    elif self.context.origin is DetailOrigin.PROJECT and not self.data['type'][0].startswith('x'):
+    if self.context.origin in (DetailOrigin.PROJECT, DetailOrigin.LINK) and not self.data['type'][0].startswith('x'):
       addAction('View in list', self, Command.OPEN_LIST, self.openMenu)
-    elif self.context.origin is DetailOrigin.LINK:
-      if not self.data['type'][0].startswith('x'):
-        addAction('View in list', self, Command.OPEN_LIST, self.openMenu)
+    if self.context.origin in (DetailOrigin.TABLE, DetailOrigin.LINK) and self.currentBranch().get('stack'):
       addAction('View in project', self, Command.OPEN_PROJECT, self.openMenu)
     sourcePath = self.sourcePath()
     if sourcePath is not None:
@@ -265,24 +264,23 @@ class Details(Widget):
     self.actionsMenu.clear()
     if not self.docID:
       return
-    extractionMenu = self.actionsMenu.addMenu('Extraction')
     path = self.currentBranch().get('path')
-    documentTypes = self.data.get('type', [])
-    extractorChoices: dict[str, str] = {}
-    if isinstance(path, str) and path and documentTypes and self.sourcePath(False) is not None:
+    documentType = self.data.get('type', [''])[0]
+    if path and not documentType.startswith('x'):                                           # item with a file
+      extractionMenu = self.actionsMenu.addMenu('Extraction')
       extractors = self.comm.configuration['projectGroups'][self.comm.projectGroup].get('addOns', {}).get('extractors', {})
       extensionExtractors = extractors.get(Path(path).suffix.removeprefix('.').lower(), {})
       extractorChoices = {recipe: label for recipe, label in extensionExtractors.items()
-                          if recipe.startswith(documentTypes[0])}
-    for recipe, label in extractorChoices.items():
-      addAction(label, self, [Command.RERUN_EXTRACTOR, recipe], extractionMenu)
-    if not extractorChoices:
-      addAction('Rerun extractors',     self, Command.RERUN_EXTRACTOR,      extractionMenu)
-    extractionMenu.addSeparator()
-    addAction('Test extraction',        self, Command.TEST_EXTRACTION,      extractionMenu)
-    if 'image' in self.data and self.sourcePath() is not None:
-      addAction('Save image', self, Command.SAVE_EXTRACTED_IMAGE, extractionMenu)
-    self.actionsMenu.addSeparator()
+                          if recipe.startswith(documentType)}
+      for recipe, label in extractorChoices.items():
+        addAction(label, self, [Command.RERUN_EXTRACTOR, recipe], extractionMenu)
+      if not extractorChoices:
+        addAction('Rerun extractors',     self, Command.RERUN_EXTRACTOR,      extractionMenu)
+      extractionMenu.addSeparator()
+      addAction('Test extraction',        self, Command.TEST_EXTRACTION,      extractionMenu)
+      if 'image' in self.data and self.sourcePath() is not None:
+        addAction('Save image', self, Command.SAVE_EXTRACTED_IMAGE, extractionMenu)
+      self.actionsMenu.addSeparator()
     sourcePath = self.sourcePath()
     if (self.comm.configuration['GUI']['detailsLevel'] == 'Advanced'
         and self.data.get('type', [''])[0].startswith('x')
@@ -306,8 +304,7 @@ class Details(Widget):
     if commandType is Command.EDIT:
       self.onEditButtonClicked()
     elif commandType is Command.OPEN_PROJECT:
-      if stack := self.currentBranch().get('stack', []):
-        self.comm.changeProject.emit(stack[0], self.docID)
+      self.comm.changeProject.emit(self.currentBranch()['stack'][0], self.docID)
     elif commandType is Command.OPEN_LIST:
       self.comm.changeTable.emit(self.data['type'][0], '', self.docID)
     elif commandType is Command.RERUN_EXTRACTOR:

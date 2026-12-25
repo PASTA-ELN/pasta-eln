@@ -193,7 +193,8 @@ Do you want to create an example project?
 
 This step helps to verify the installation and provides a helpful example for new users.
 
-!WARNING! This process will reset everything and thereby remove all content created since you installed PASTA-ELN.
+The project is added to the project group that is currently open; your other projects are not changed. If a
+project 'PASTAs Example Project' already exists, it is removed first and its folder is renamed to 'trash_…'.
 
 This step usually takes up to 20 sec, so please be patient. Sometimes, Linux reports that the program
 is not responding and asks whether to close or wait. Please wait.

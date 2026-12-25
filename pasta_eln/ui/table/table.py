@@ -219,6 +219,7 @@ class TableView(Widget):
       self.docIdToHighlight = ''
 
     self.galleryAction.setVisible(self.docType.startswith('measurement'))
+    self.rerunExtractorsAction.setVisible(not self.docType.startswith('x'))        # folders have no extractor
     self.changeColumnsAction.setVisible(self.docType not in ('-', '_tags_'))
     self.showHiddenAction.setText('Hide hidden items' if self.showAll else 'Show hidden items')
     self.filterW.setVisible(bool(self.filterRows))

@@ -98,7 +98,8 @@ class Form(QDialog):
     action('Show advanced fields', self, Command.SHOW_ADVANCED, moreMenu)
     if not self.flagNewDoc:                                                                  #existing dataset
       action('Show all fields', self, Command.FORM_SHOW_DOC, moreMenu)
-      action('Duplicate item', self, Command.FORM_SAVE_DUPL, moreMenu)
+      self.duplicateAction = action('Duplicate item', self, Command.FORM_SAVE_DUPL, moreMenu)
+      self.duplicateAction.setVisible(False)                                             # until item is known
     self.cancelBtn = Button('Cancel', self, Command.FORM_CANCEL, buttonLineL, tooltip='Discard changes')
     self.saveBtn = Button('Save', self, Command.FORM_SAVE, buttonLineL, tooltip='Save changes',
                           style=ButtonStyle.HIGHLIGHTED)
@@ -271,7 +272,8 @@ class Form(QDialog):
       self._fillProjectComboBox(self.projectTableData)
     if self.flagNewDoc:
       self.doc['name'] = ''
-    if 'branch' in self.doc:
+    if 'branch' in self.doc:                                                      # same file is the same item
+      self.duplicateAction.setVisible(all(branch['path'] is None for branch in self.doc['branch']))
       visibilityIcon = all(all(branch['show']) for branch in self.doc['branch'])
       self.visibilityText.setText('' if visibilityIcon else 'Hidden')
 
@@ -694,7 +696,7 @@ class Form(QDialog):
         #     'image', 'metaVendor', 'metaUser' or not hasattr(self, f'key_{key}') and not hasattr(self, f'textEdit_{key}')):
           continue
         elif key == '.qrCodes':
-          self.doc['qrCodes'] = getattr(self, elementName).text().strip().split('/')
+          self.doc['qrCodes'] = getattr(self, elementName).text().split()
         elif key in ('comment','content'):
           text = getattr(self, f'textEdit_{key}').toPlainText().strip()
           if '_ids' not in self.doc or text:                             #if group edit, text has to have text
@@ -763,11 +765,15 @@ class Form(QDialog):
       #!!! NO updates / redraw here since one does not know from where form came
       # e.g. sequential edit cannot have redraw here
       if commandType in [Command.FORM_SAVE_NEXT, Command.FORM_SAVE_DUPL]:
-        for delKey in [i for i in self.doc if i in ['id'] or i.startswith('meta')]:        # delete these keys
+        for delKey in [i for i in self.doc if i.startswith('meta') or         # these belong to the saved item
+                       i in ('id','branch','externalId','dateCreated','dateSync')]:
           del self.doc[delKey]
         if commandType is Command.FORM_SAVE_NEXT:
           self.comm.changeTable.emit(self.doc['type'][0], '', '')
         else:                                                                 # show duplicate in project view
+          self.doc.pop('qrCodes', None)                                  # a code belongs to one physical item
+          if ('.qrCodes','LineEdit') in self.allUserElements:
+            getattr(self, f"key_{self.allUserElements.index(('.qrCodes','LineEdit'))}").clear()
           self.comm.uiRequestHierarchy.emit(self.comm.projectID,
                                             self.comm.configuration['uiState']['showHiddenProjectTreeItems'])
       else:

@@ -156,6 +156,7 @@ class ExtractorManager:
             logging.warning('Issue with extractor %s\n %s', pyFile, result.get('traceback',''))
       except Exception:
         logging.warning('Issue with extractor %s\n %s', pyFile, traceback.format_exc())
+        result['status'] = 'error'
         doc['metaUser'] = {'filename':absFilePath.name, 'extension':absFilePath.suffix,
                            'filesize':absFilePath.stat().st_size,
                            'created at':datetime.fromtimestamp(absFilePath.stat().st_ctime, tz=timezone.utc).isoformat(),
