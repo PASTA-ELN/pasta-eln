@@ -4,7 +4,7 @@
 All issues were reproduced; limits are noted in the issue. Line numbers refer to that date.
 Not included: texts cut to 200 characters (new items, saved workplans), see GitHub issue #678.
 
-## IMPORTANT: add to AGENTS.md later
+## Rules (added to AGENTS.md)
 
 - **Help users become more consistent over time.** Item types change: properties and list entries are added or renamed later. Old items should gradually get in sync with the current item type. PASTA supports the user in this, and does not just accept previous values (from issue 20)
 - **Never preselect a value the user did not choose.** Drop-downs of list properties start with "- please select -", in new and in old items, if there is no valid value (from issue 20)
@@ -14,9 +14,7 @@ Not included: texts cut to 200 characters (new items, saved workplans), see GitH
 - **Never overwrite a file** when moving or importing it. If the name is taken, add a number: `data_1.csv` (from issue 2)
 - **Dialogs save everything or nothing, and only on Save.** If a check fails, show a message and keep the dialog open with all entries. Escape, Cancel and the window button discard without asking; only the edit form asks if autosave is on (from issues 32, 39 and 43)
 - **The decisions on the UI issues are in `UI_AUDIT.md`.** Read the **Decision** line before fixing an issue of GitHub #690: #690 has the same numbers, but not the decisions. Remove this line when all issues are fixed
-- **Fixes for lost or wrongly saved data get a test in `testsData`.** The test does what the user does and then checks what is really in the database and on disk; no error message is not enough. Labels, menus and colours do not need one. Three tiers: `tests` (default, as today), `testsData` (every beta and full release, and singly after a fix; needs no server and no user configuration), `testsComplicated` (release, after `testsData`). Agents write these tests, but run them only when the user asks. `testsData` needs a `conftest.py` with a temporary home, like `tests`
-
-Needed for this in `releaseVersion.py`, `runTests`: run the new folder `testsData`, and fix the check of `testsComplicated` (lines 315-321). It lacks the search for "FAILURES" and "ERRORS" that `tests` has (lines 301-302), so a failed test is reported as success
+- **Fixes for lost or wrongly saved data get a test in `testsGuiSpecial`.** The test does what the user does and then checks what is really in the database and on disk; no error message is not enough. Labels, menus and colours do not need one. Three tiers: `tests` (default, as today), `testsGuiSpecial` (every beta and full release, and singly after a fix, unasked; needs no server and no user configuration), `testsComplicated` (release, after `testsGuiSpecial`). Agents write these tests and run the single test after a fix without being asked; other test runs need the user's request
 
 ## Order of the fixing sessions
 
@@ -24,7 +22,7 @@ One theme per session, data loss first. Issues without a **Decision** line are p
 
 | Session | Theme | Issues |
 |---|---|---|
-| 1 | Preparation: add the rules above to `AGENTS.md`, create `testsData`, fix `runTests` in `releaseVersion.py` | – |
+| 1 | Preparation: add the rules above to `AGENTS.md`, create `testsGuiSpecial`, fix `runTests` in `releaseVersion.py` | – |
 | 2 | Whole items or projects are destroyed: rerun extractors, duplicate, example project | 1, 6, 12, 13, 62, 84, 98, 99 |
 | 3 | Moving files and folders: 2 and 7 before 11 | 2, 7, 8, 9, 10, 11, 21, 46, 47, 48, 81, 95 |
 | 4 | Lists: actions hit the wrong item: sorting, ticks, gallery, filters | 3, 4, 5, 50, 64, 65, 66, 67, 104, 106, 114 |
@@ -178,7 +176,7 @@ One theme per session, data loss first. Issues without a **Decision** line are p
 **Cause:** The drop-down selects its first entry if the value is missing (`form.py:483`)<br>
 **Similar:** Group edit of projects changes "finished" to "active". Applies to every field with a fixed list<br>
 **When it matters:** A list property is added to an item type that already has items, or a list entry is renamed. Projects created in PASTA always have a status today, because the first entry is preselected<br>
-**Decision:** Do not just keep the old or missing value: support the user in bringing old items in sync with the current item type, see "add to AGENTS.md later". If the value is missing or not in the list, the drop-down starts with "- please select -" or "- please select (was: paused) -". Saving without a selection is allowed, except for mandatory properties (issue 53): the stored value stays as it was, and the form asks again next time. New items, including projects, also start with "- please select -" instead of the first entry; without a selection the property stays empty
+**Decision:** Do not just keep the old or missing value: support the user in bringing old items in sync with the current item type, see "Rules". If the value is missing or not in the list, the drop-down starts with "- please select -" or "- please select (was: paused) -". Saving without a selection is allowed, except for mandatory properties (issue 53): the stored value stays as it was, and the form asks again next time. New items, including projects, also start with "- please select -" instead of the first entry; without a selection the property stays empty
 
 ### 21. Moving a folder into a hidden folder locks the project
 
@@ -612,7 +610,7 @@ One theme per session, data loss first. Issues without a **Decision** line are p
 **What happens:** The dialog closes, but the entries are not saved<br>
 **Cause:** They are only stored by Verify (`project_group.py:263`, `282`)<br>
 **Similar:** Zenodo behaves the same. A stored eLabFTW server cannot be removed<br>
-**Decision:** Verification is mandatory, see "add to AGENTS.md later". If an entry was changed but not verified successfully, Save shows a message, saves nothing and keeps the dialog open (issue 32). Changing an entry after "Verify" makes it unverified again. Stored entries that were not changed count as verified, as today for eLabFTW. Fix issue 75 as well: "Verify" is green for any Zenodo key and for some wrong eLabFTW addresses, which would bypass this. If both address and key are empty, the server is removed without verification; the data stays
+**Decision:** Verification is mandatory, see "Rules". If an entry was changed but not verified successfully, Save shows a message, saves nothing and keeps the dialog open (issue 32). Changing an entry after "Verify" makes it unverified again. Stored entries that were not changed count as verified, as today for eLabFTW. Fix issue 75 as well: "Verify" is green for any Zenodo key and for some wrong eLabFTW addresses, which would bypass this. If both address and key are empty, the server is removed without verification; the data stays
 
 ### 86. New project group without an add-on folder cannot be saved
 
@@ -696,7 +694,7 @@ One theme per session, data loss first. Issues without a **Decision** line are p
 **What you do:** Use it for a project, or for an item without a project<br>
 **What happens:** Nothing happens<br>
 **Cause:** There is no parent project (`details.py:309`)<br>
-**Decision:** Hide "View in project" for projects and for items without a project (`details.py`), see "add to AGENTS.md later"
+**Decision:** Hide "View in project" for projects and for items without a project (`details.py`), see "Rules"
 
 ### 99. Extraction entries for items without a file
 
@@ -704,7 +702,7 @@ One theme per session, data loss first. Issues without a **Decision** line are p
 **What happens:** Nothing happens<br>
 **Cause:** The entries are shown for all items (`details.py:317`, `worker.py:442`)<br>
 **Similar:** "Rerun extractors" reports success, also if a download fails<br>
-**Decision:** Hide the menu "Extraction" for items without a file, which includes projects and folders (`details.py`, `paintActionsMenu`), see "add to AGENTS.md later" and issue 1. Same rule in the context menu of the project tree: hide "Add item" for anything that is not a folder, today it is greyed out (`project_tree_view.py:114-115`)
+**Decision:** Hide the menu "Extraction" for items without a file, which includes projects and folders (`details.py`, `paintActionsMenu`), see "Rules" and issue 1. Same rule in the context menu of the project tree: hide "Add item" for anything that is not a folder, today it is greyed out (`project_tree_view.py:114-115`)
 
 ### 100. "Show all fields" is incomplete
 

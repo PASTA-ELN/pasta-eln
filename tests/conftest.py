@@ -16,7 +16,7 @@ def pytest_configure():
     os.environ['HOME'] = os.environ['USERPROFILE'] = tempHome              # Path.home(): Linux/macOS, Windows
     from pasta_eln.configuration_file import saveConfiguration
     from pasta_eln.installation_tools import createDefaultConfiguration
-    saveConfiguration(createDefaultConfiguration(Path(__file__).parent.parent/'test_data'))
+    saveConfiguration(createDefaultConfiguration(Path(__file__).parent.parent/'demoDataFolder'))
     for package in ['urllib3', 'requests', 'asyncio', 'PIL', 'matplotlib.font_manager']:
         logging.getLogger(package).setLevel(logging.WARNING)
 

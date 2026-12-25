@@ -3,7 +3,7 @@
 
 docs/build/
 
-test_data/
+demoDataFolder/
 artifacts/
 
 __pycache__

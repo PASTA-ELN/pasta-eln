@@ -285,46 +285,30 @@ def runTests() -> bool:
   """
   print('Start running tests')
   coverageArgs = [sys.executable, '-m', 'coverage', 'run', '--source=pasta_eln']
-  tests = [i for i in os.listdir('tests') if i.endswith('.py') and i.startswith('test_')]
   firstTest = True
-  for fileI in sorted(tests):
-    coverageOption = [] if firstTest else ['-a']
-    result = subprocess.run(coverageArgs + coverageOption + ['-m', 'pytest', '-s', '--no-skip', f'tests/{fileI}'],
-                            capture_output=True, check=False)
-    firstTest = False
-    success = result.stdout.decode('utf-8').count('*** DONE WITH VERIFY ***')
-    if success==1:
-      success += result.stdout.decode('utf-8').count('**ERROR')
-      success -= result.stdout.decode('utf-8').count('**ERROR Red: FAILURE and ERROR')
-      for badWord in ['**ERROR got a file','FAILED','ModuleNotFoundError']:
-        success += result.stdout.decode('utf-8').count(badWord)
-    success += result.stdout.decode('utf-8').count('========= FAILURES =========')
-    success += result.stdout.decode('utf-8').count('========== ERRORS ==========')
-    if success==0:
-      print(f"  success: Python unit test {fileI}")
-    else:
-      print(f"  FAILED: Python unit test {fileI}")
-      print(f"    run: 'pytest -s tests/{fileI}' and check logFile")
-      print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
-      return False
-  print('Start running complicated tests')
-  tests = [i for i in os.listdir('testsComplicated') if i.endswith('.py') and i.startswith('test_')]
-  for fileI in sorted(tests):
-    result = subprocess.run(coverageArgs + ['-a', '-m', 'pytest', '-s', '--no-skip', f'testsComplicated/{fileI}'],
-                            capture_output=True, check=False)
-    success = result.stdout.decode('utf-8').count('*** DONE WITH VERIFY ***')
-    if success==1:
-      success += result.stdout.decode('utf-8').count('**ERROR')
-      success -= result.stdout.decode('utf-8').count('**ERROR Red: FAILURE and ERROR')
-      for badWord in ['**ERROR got a file','FAILED','ModuleNotFoundError']:
-        success += result.stdout.decode('utf-8').count(badWord)
-    if success==0:
-      print(f"  success: Python unit test {fileI}")
-    else:
-      print(f"  FAILED: Python unit test {fileI}")
-      print(f"    run: 'pytest -s testsComplicated/{fileI}' and check logFile")
-      print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
-      return False
+  for folder in ['tests', 'testsGuiSpecial', 'testsComplicated']:
+    print(f'Start running {folder}')
+    tests = [i for i in os.listdir(folder) if i.endswith('.py') and i.startswith('test_')]
+    for fileI in sorted(tests):
+      coverageOption = [] if firstTest else ['-a']
+      result = subprocess.run(coverageArgs + coverageOption + ['-m', 'pytest', '-s', '--no-skip', f'{folder}/{fileI}'],
+                              capture_output=True, check=False)
+      firstTest = False
+      success = result.stdout.decode('utf-8').count('*** DONE WITH VERIFY ***')
+      if success==1:
+        success += result.stdout.decode('utf-8').count('**ERROR')
+        success -= result.stdout.decode('utf-8').count('**ERROR Red: FAILURE and ERROR')
+        for badWord in ['**ERROR got a file','FAILED','ModuleNotFoundError']:
+          success += result.stdout.decode('utf-8').count(badWord)
+      success += result.stdout.decode('utf-8').count('========= FAILURES =========')
+      success += result.stdout.decode('utf-8').count('========== ERRORS ==========')
+      if success==0:
+        print(f"  success: Python unit test {fileI}")
+      else:
+        print(f"  FAILED: Python unit test {fileI}")
+        print(f"    run: 'pytest -s {folder}/{fileI}' and check logFile")
+        print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
+        return False
   coverageResult = subprocess.run([sys.executable, '-m', 'coverage', 'html'], capture_output=True, check=False)
   reportPath = Path('htmlcov/index.html').resolve()
   if coverageResult.returncode != 0:

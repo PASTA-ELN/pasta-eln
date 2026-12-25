@@ -2,8 +2,8 @@
 
 ## Repository
 
-- `pasta_eln/`: application package: `backend_worker/` (SQLite, import/export, repositories, workers), `ui/` (Qt UI), `add_ons/` (extractors/extensions), and `text_tools/` (Markdown/HTML/string helpers).
-- `tests/`: ordered standard pytest suite. `testsComplicated/`: environment-dependent/integration tests; keep out of the default suite unless isolated.
+- `pasta_eln/`: application package: `backend_worker/` (SQLite, import/export, repositories, workers), `ui/` (Qt UI), `add_ons/` (extractors/extensions), `lab_companion/` (optional LLM chat with read-only database tools), and `text_tools/` (Markdown/HTML/string helpers).
+- `tests/`: ordered standard pytest suite. `testsComplicated/`: environment-dependent/integration tests; keep out of the default suite unless isolated. `testsGuiSpecial/`: tests for lost or wrongly saved data.
 - `docs/`: Sphinx documentation.
 - Start the GUI with `python -m pasta_eln.gui`; it creates `ui.main_window.MainWindow`.
 
@@ -23,9 +23,9 @@ pre-commit run --all-files
 make -C docs html
 ```
 
-Before editing, run `git status --short`; preserve unrelated changes. Do not run pytest (focused or full), mypy, or pylint unless the user explicitly requests that check in the current task; an instruction to implement or verify does not authorize these commands. Run the standard pytest suite only when the user explicitly requests the full suite: it is long and has been killed for running out of resources. When explicitly authorized, run pytest and pylint outside the sandbox: tests use multiprocessing and pylint writes its cache under the user home. Use Qt's offscreen platform for headless GUI tests. Numbered `test_XX_` modules must retain their order. `test_99_verifyAPIs.py` (OLS and other web lookups) is flaky due to HTTP time-outs; rerun before investigating. Do not run `releaseVersion.py` routinely: it regenerates files and may prompt for release actions.
+Before editing, run `git status --short`; preserve unrelated changes. Do not run pytest (focused or full), mypy, or pylint unless the user explicitly requests that check in the current task; an instruction to implement or verify does not authorize these commands. Exception: after fixing lost or wrongly saved data, run that fix's single `testsGuiSpecial` test unasked. Run the standard pytest suite only when the user explicitly requests the full suite: it is long and has been killed for running out of resources. When explicitly authorized, run pytest and pylint outside the sandbox: tests use multiprocessing and pylint writes its cache under the user home. Use Qt's offscreen platform for headless GUI tests. Numbered `test_XX_` modules must retain their order. `test_99_verifyAPIs.py` (OLS and other web lookups) is flaky due to HTTP time-outs; rerun before investigating. Do not run `releaseVersion.py` routinely: it regenerates files and may prompt for release actions.
 
-Never write `~/.pastaELN.json` from agent work. Run ad-hoc scripts that import `pasta_eln` with `HOME` set to a temporary directory: `saveConfiguration()` without a file name writes the home file, and `getConfiguration` (first signing key), `updateAddOnList` and `saveUIState` call it. Only code that loaded the home file may save it. If a task needs the real configuration, first copy it to `~/.pastaELN.json.bak-<date-time>` and ask. Test runs never reach the home file: `tests/conftest.py` sets a temporary home with its own configuration, and `testsComplicated/conftest.py` sets a temporary home with a copy of the user's configuration.
+Never write `~/.pastaELN.json` from agent work. Run ad-hoc scripts that import `pasta_eln` with `HOME` set to a temporary directory: `saveConfiguration()` without a file name writes the home file, and `getConfiguration` (first signing key), `updateAddOnList` and `saveUIState` call it. Only code that loaded the home file may save it. If a task needs the real configuration, first copy it to `~/.pastaELN.json.bak-<date-time>` and ask. Test runs never reach the home file: `tests/conftest.py` and `testsGuiSpecial/conftest.py` set a temporary home with its own configuration, and `testsComplicated/conftest.py` sets a temporary home with a copy of the user's configuration.
 
 For coverage-guided iteration, use `python -c "import releaseVersion; raise SystemExit(0 if releaseVersion.runTests() else 1)"`. Inspect `htmlcov/index.html`, target useful uncovered regions with minimal reversible workflow steps in the appropriate numbered test, and retain changes only when coverage improves without regressions. Leave API-dependent paths to `testsComplicated/`; do not target copied third-party source or the human-only GUI entry point.
 
@@ -46,6 +46,8 @@ For coverage-guided iteration, use `python -c "import releaseVersion; raise Syst
 - Handle filesystem and SQLite consistency proportionately to the realistic risk. Do not add elaborate pseudo-atomic workflows for merely theoretical failures; retain repair paths and add ordering, recovery, or validation only where likely divergence or destructive impact justifies the complexity.
 - Never edit `CHANGELOG.md`: only `releaseVersion.py` writes it, at release time. Revert changelog edits that arrive with merged branches or PRs.
 - Keep the README concise and user-facing; put detail in `docs/`. Update this file if commands, structure, or safety constraints change.
+- **Never overwrite a file** when moving or importing it. If the name is taken, add a number: `data_1.csv`
+- **Fixes for lost or wrongly saved data get a test in `testsGuiSpecial`.** The test does what the user does, then checks the database and disk; no error message is not enough. Labels, menus and colours need none. After a fix, run that single test without being asked. `testsGuiSpecial` needs no server or user configuration and runs for every beta and full release; `testsComplicated` runs after it for releases.
 
 ## UI
 
@@ -56,7 +58,13 @@ For coverage-guided iteration, use `python -c "import releaseVersion; raise Syst
 - Keep project, table, sample, and edit/view context clear. Important actions should be visible, low-click, and usually available by context menu. Prefer native Qt behaviour, resilient layouts, and resizable columns.
 - At most one button per area may have the `default` property.
 - Keep substantial widgets focused and colocated; create a custom widget when warranted. Define/configure widgets, assemble layouts, connect signals, then run immediate code in `__init__`. Make runtime changes in `paint`.
-- Interactive hosts inherit `ui.widget.Widget` and implement `execute`; command buttons use `ui.widget.Button` roles. Use enums for actions and keep intrinsic data on the component; attach typed payloads only for unrecoverable target data.
+- Interactive hosts inherit `ui.gui_style.Widget` and implement `execute`; command buttons use `ui.gui_style.Button` roles. Use enums for actions and keep intrinsic data on the component; attach typed payloads only for unrecoverable target data.
+- **Help users become more consistent over time.** Item types change: properties and list entries are added or renamed later. Old items should gradually get in sync with the current item type. PASTA supports the user in this, and does not just accept previous values
+- **Never preselect a value the user did not choose.** Drop-downs of list properties start with "- please select -", in new and in old items, if there is no valid value
+- **Tick and highlight always match.** Both mark the same items, and actions affect exactly these. Whatever changes one of them, e.g. sorting, changes the other in the same way. Exception: "Export list" always exports the whole list
+- **Important configuration entries have to be verified.** Whatever has a "Verify" button, e.g. server address and API key, can only be saved after it was verified successfully. The user cannot bypass this
+- **Menus of an item only show what is possible for this item.** Entries that do not apply are hidden, not greyed out and not without effect. This is only about menus of an item: entries of the main menu stay greyed out
+- **Dialogs save everything or nothing, and only on Save.** If a check fails, show a message and keep the dialog open with all entries. Escape, Cancel and the window button discard without asking; only the edit form asks if autosave is on
 
 ## eLabFTW Synchronization
 
@@ -70,5 +78,7 @@ For coverage-guided iteration, use `python -c "import releaseVersion; raise Syst
 ## GitHub Issues
 
 The authoritative issue set is GitHub Issues plus the **Repository maintenance items** in `README.md`; record actionable findings in the appropriate place. For issue writes, use authenticated `gh` if the connector cannot write: check `gh auth status`, preserve real line breaks, and remove labels with `gh issue edit <number> --remove-label "<exact label>"` followed by verification.
+
+The decisions on the UI issues (GitHub #690, same numbers) are only in `UI_AUDIT.md`: read the **Decision** line before fixing one. Remove this paragraph when all are fixed.
 
 Before implementing `#<number>`, read its body and every comment in chronological order; later comments may supersede earlier text. Implement and verify every explicitly scoped surface, and report unmet or ambiguous requirements rather than silently narrowing scope.
