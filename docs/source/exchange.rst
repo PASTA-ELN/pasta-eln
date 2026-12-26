@@ -12,7 +12,7 @@ Exchange Data with Other Tools
       </div>
    </div>
 
-**Overview**: Pasta-ELN supports data exchange with other tools. Import data from a :ref:`Nextcloud server <nextcloud>`, synchronize between Pasta-ELN installations via an :ref:`elabFTW server <elabFTW>`, and upload to repositories like :ref:`Dataverse <dataverse1>` and :ref:`Zenodo <zenodo1>`.
+**Overview**: PASTA-ELN supports data exchange with other tools. Import data from a :ref:`Nextcloud server <nextcloud>`, synchronize between PASTA-ELN installations via an :ref:`ElabFTW server <elabFTW>`, and upload to repositories like :ref:`Dataverse <dataverse1>` and :ref:`Zenodo <zenodo1>`.
 
 .. _nextcloud:
 
@@ -30,19 +30,19 @@ The add-on **Import files from Nextcloud** links files on a Nextcloud server int
 Synchronize via ElabFTW server
 ------------------------------
 
-Pasta-ELN installations share data through a project group (called storage block in the configuration) on an elabFTW server.
+PASTA-ELN installations share the data of a project group through a storage block on an ElabFTW server.
 
-**Setup by the elabFTW admin**: create one resource of category *ProjectGroup* per project group. Do not archive it. All members need write access to it.
+**Setup by the ElabFTW admin**: create one resource of category *ProjectGroup* per project group: this is the storage block. Do not archive it. All members need write access to it.
 
-**Setup by each user**: in **Other > Configuration > Project group**, enter the server address and API key, select the storage block and click **Verify**. Pasta-ELN adds a note to the body of the resource that asks users not to edit it.
+**Setup by each user**: in **Other > Configuration > Project group**, enter the server address and API key, select the storage block and click **Verify**. PASTA-ELN adds a note to the body of the resource that asks users not to edit it.
 
-**Data hierarchy**: every synchronization saves the local data hierarchy (item types and their properties) in the metadata of the project group; the local data hierarchy always overwrites the server copy. To use the data hierarchy of the server, for example on a new installation, click the download button next to the storage block. This replaces the local data hierarchy after a confirmation. Manual edits of the server copy are validated; invalid copies are ignored and overwritten during the next synchronization.
+**Data hierarchy**: every synchronization saves the local data hierarchy (item types and their properties) in the metadata of the storage block; the local data hierarchy always overwrites the server copy. To use the data hierarchy of the server, for example on a new installation, click the download button next to the storage block. This replaces the local data hierarchy after a confirmation. Manual edits of the server copy are validated; invalid copies are ignored and overwritten during the next synchronization.
 
 **Synchronized items**: all items of the project group are synchronized, including hidden items and items without a project.
 
 **Upload** transfers only changes made on this computer. Items that were changed only on the server are left as they are; the report lists their number.
 
-**Finding items in elabFTW**: measurements become experiments; all other items become resources without a category. Pasta-ELN does not use elabFTW categories or templates; templates created by earlier versions can be deleted. Each entry carries its item type in the custom field *itemType*, e.g. ``sample/rectangle``, ``project`` or ``folder``. To filter, enter in the elabFTW search bar:
+**Finding items in ElabFTW**: measurements become experiments; all other items become resources without a category. PASTA-ELN does not use ElabFTW categories or templates; templates created by earlier versions can be deleted. Each entry carries its item type in the custom field *itemType*, e.g. ``sample/rectangle``, ``project`` or ``folder``. To filter, enter in the ElabFTW search bar:
 
 * ``extrafield:itemType:sample`` finds all entries of item type *sample* without subtype
 * ``extrafield:itemType:sample%`` finds *sample* and all its subtypes, e.g. ``sample/rectangle``
@@ -54,7 +54,7 @@ Pasta-ELN installations share data through a project group (called storage block
 Dataverse Repository
 --------------------
 
-Dataverse integration allows publishing PASTA projects on the `Dataverse platform <https://dataverse.org/>`_. Projects are packaged as ELN files, datasets are created, metadata is published, and files are uploaded. Metadata configuration is customizable for dataset creation.
+Dataverse integration allows publishing PASTA-ELN projects on the `Dataverse platform <https://dataverse.org/>`_. Projects are packaged as ELN files, datasets are created, metadata is published, and files are uploaded. Metadata configuration is customizable for dataset creation.
 
 **Steps to Obtain an API Key**:
 
@@ -78,7 +78,7 @@ Dataverse integration allows publishing PASTA projects on the `Dataverse platfor
 Zenodo
 ------
 
-Zenodo integration supports publishing PASTA projects. Metadata is customizable, and files are uploaded to Zenodo's main or testing instance (https://zenodo.org, https://sandbox.zenodo.org).
+Zenodo integration supports publishing PASTA-ELN projects. Metadata is customizable, and files are uploaded to Zenodo's main or testing instance (https://zenodo.org, https://sandbox.zenodo.org).
 
 **Steps to Obtain an API Key**:
 

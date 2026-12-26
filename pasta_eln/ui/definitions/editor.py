@@ -37,7 +37,7 @@ class Editor(QDialog):
     self.df1:pd.DataFrame = pd.DataFrame()
     self.terminologyDialog: TerminologyLookupDialog | None = None
     self.setMinimumWidth(1000)
-    self.setWindowTitle('Edit definitions')
+    self.setWindowTitle('Definitions editor')
 
     ### GUI elements
     mainL = QVBoxLayout(self)

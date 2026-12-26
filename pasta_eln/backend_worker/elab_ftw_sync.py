@@ -1,4 +1,4 @@
-""" Allow syncing to elabFTW server """
+""" Allow syncing to ElabFTW server """
 import copy
 import json
 import logging
@@ -25,7 +25,7 @@ ELAB_STATE_ARCHIVED = 2
 
 
 def parseDataHierarchy(metadata:str|None) -> dict[str,list[list[Any]]]|None:
-  """ Validate the data hierarchy stored in the metadata of the eLabFTW project group
+  """ Validate the data hierarchy stored in the metadata of the ElabFTW project group
   - users can edit the project group on the server, hence everything is checked
 
   Args:
@@ -62,7 +62,7 @@ def cliCallback(api:ElabFTWApi , entry:str, idx:int) -> str:
   Args:
     api (ElabFTWApi): api to ask about more information
     entry (str): entry type to ask about
-    idx (int): entry number on elabFTW server
+    idx (int): entry number on ElabFTW server
 
   Returns:
     str: mode of processing: g,gA,s,sA
@@ -73,7 +73,7 @@ def cliCallback(api:ElabFTWApi , entry:str, idx:int) -> str:
 
 
 MERGE_LABELS = {
-     -2:'-2: Non-existent eLabFTW item',
+     -2:'-2: Non-existent ElabFTW item',
      -1:'-1: ERROR',
       1:'1: client -> server',
       2:'2: other client -> client',
@@ -86,7 +86,7 @@ MERGE_LABELS = {
 
 
 class Pasta2Elab:
-  """ Allow syncing to elabFTW server"""
+  """ Allow syncing to ElabFTW server"""
 
 
   def __init__(self, backend:Backend, projectGroup:str='', purge:bool=False):
@@ -187,7 +187,7 @@ class Pasta2Elab:
     if hasattr(self,'api') and self.api.url:                               #only when you are connected to web
       report = []
       if progressCallback is not None:
-        progressCallback('text', '### Start syncing with eLabFTW server\n#### Set up sync\nStart...')
+        progressCallback('text', '### Start syncing with ElabFTW server\n#### Set up sync\nStart...')
       if not self.syncDocTypes():
         raise PermissionError(f'Cannot write to the storage block {self.elabProjGroupID} on the server: it is '
                               'archived or you do not have write access. Ask your admin.')
@@ -242,7 +242,7 @@ class Pasta2Elab:
     # set default read/write access rules
     self.readWriteAccess =  {'canwrite':configRemote['canWrite'], 'canread':configRemote['canRead']}
     def getNewEntry(docID:str, isMeasurement:bool) -> int:
-      """Create a remote eLabFTW entry, link it to the current project group, and save its ID immediately
+      """Create a remote ElabFTW entry, link it to the current project group, and save its ID immediately
       Args:
         docID (str): local document ID
         isMeasurement (bool): measurements become experiments, all others resources
@@ -266,7 +266,7 @@ class Pasta2Elab:
 
   def updateEntry(self, node:Node, mode:str, callback:Callable[[ElabFTWApi,str,int],str]=cliCallback,
                   progressCallback:Callable[...,None]|None=None) -> tuple[str,int]:
-    """ update an entry in elabFTW: all the logic goes here
+    """ update an entry in ElabFTW: all the logic goes here
         - myDesktop: sends content and the date when upload is made; if there is a change in modified time; the change is for real
         - server: gets document; if there is a difference between metadata.json and content: it was changed for real
         - other desktops changes: as before; my desktop **cannot differentiate myChanges vs other desktop changes**
@@ -491,7 +491,7 @@ class Pasta2Elab:
               logging.error('Could not re-link %s/%s to project group %s.', entryType, idx, self.elabProjGroupID,
                             exc_info=True)
           else:
-            logging.error('Local reference missing in elabFTW %s/%s. Clearing local externalId.', entryType, idx)
+            logging.error('Local reference missing in ElabFTW %s/%s. Clearing local externalId.', entryType, idx)
             self.backend.db.cursor.execute('UPDATE main SET externalId=? WHERE externalId=?', ['', str(idx)])
             self.backend.db.connection.commit()
       if diff := inELAB[entryType].difference(inPasta[entryType]):
@@ -542,10 +542,10 @@ class Pasta2Elab:
 
 
   def elab2doc(self,elab:dict[str,Any]) -> tuple[dict[str,Any], list[Any]]:
-    """ Convert an elabFTW dict-html entry into a PASTA doc
+    """ Convert an ElabFTW dict-html entry into a PASTA doc
 
     Args:
-      elab (dict): elabFTW entry
+      elab (dict): ElabFTW entry
 
     Returns:
       dict: PASTA doc
@@ -566,13 +566,13 @@ class Pasta2Elab:
 
 
   def doc2elab(self, doc:dict[str,Any]) -> tuple[dict[str,Any], str]:
-    """ Convert a PASTA doc into an elabFTW dict-html entry
+    """ Convert a PASTA doc into an ElabFTW dict-html entry
 
     Args:
       doc (dict): PASTA doc
 
     Returns:
-      dict: elabFTW entry
+      dict: ElabFTW entry
     """
     if not doc:
       raise ValueError('Cannot convert or process an empty item')

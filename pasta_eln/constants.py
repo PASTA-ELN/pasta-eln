@@ -219,12 +219,12 @@ One-letter item type shortcuts are assigned in the item type editor and can vary
 
 | Shortcut | Action |
 |---|---|
-| **F4** | Download data from the eLabFTW (development mode) |
-| **F5** | Upload data to the eLabFTW |
-| **F8** | Open the item type editor |
-| **F9** | Restart PASTA-ELN |
-| **F12** | Capture a screenshot of the main window |
-| **Ctrl+?** | Verify database integrity |
+| **F4** | Download from the ElabFTW server (development mode) |
+| **F5** | Upload to the ElabFTW server |
+| **F8** | Item type editor |
+| **F9** | Restart application |
+| **F12** | Capture window screenshot |
+| **Ctrl+?** | Verify database |
 | **Ctrl+0** | Configuration |
 
 ### Dialog actions

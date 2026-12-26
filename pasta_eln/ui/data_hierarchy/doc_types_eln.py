@@ -23,7 +23,7 @@ class ImportAction(Enum):
   """ Import actions for docTypes; the value is the label shown to the user """
   SKIP    = 'Skip'
   ADD     = 'Add'
-  MERGE   = 'Add missing fields'
+  MERGE   = 'Add missing properties'
   REPLACE = 'Replace'
 
 
@@ -41,7 +41,7 @@ def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileNa
   """
   withItems = bool(fileName)
   if not fileName:
-    fileName = QFileDialog.getOpenFileName(widget, 'Import item types from ELN', str(Path.home()),
+    fileName = QFileDialog.getOpenFileName(widget, 'Import item types from ELN file', str(Path.home()),
                                            'ELN file (*.eln)')[0]
   if not fileName:
     return None
@@ -139,7 +139,7 @@ def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileNa
                       field['PURL'])})
     missingLinks = {i['list'] for i in fields if i['list'] and ',' not in i['list']}.difference(
                     set(schemas) | {i['docType'] for i in docTypeInfos})
-    text = {ImportAction.ADD:'added', ImportAction.MERGE:f'{len(fields)} fields added',
+    text = {ImportAction.ADD:'added', ImportAction.MERGE:f'{len(fields)} properties added',
             ImportAction.REPLACE:'replaced'}[action]
     report.append(f'- {docTypeInfo["title"]}: {text}')
     if missingLinks:
@@ -203,9 +203,9 @@ class DocTypeImportDialog(QDialog):
     self.setWindowTitle('Import item types')
     self.setMinimumWidth(800)
     mainL = QVBoxLayout(self)
-    explanation = QLabel('Select what to import for each item type of the ELN file. "Add missing fields" keeps all '
-                         'existing fields unchanged. "Replace" also removes fields that are not in the ELN file and '
-                         'replaces the name, icon and shortcut of the item type.')
+    explanation = QLabel('Select what to import for each item type of the ELN file. "Add missing properties" keeps all '
+                         'existing properties unchanged. "Replace" also removes properties that are not in the ELN file '
+                         'and replaces the name, icon and shortcut of the item type.')
     explanation.setWordWrap(True)
     mainL.addWidget(explanation)
     # table
@@ -245,11 +245,11 @@ class DocTypeImportDialog(QDialog):
                if comboBox.currentData() is not ImportAction.SKIP}
     if replaced := [entry for entry in self.comparison if actions.get(entry['docType']) is ImportAction.REPLACE]:
       details = [f"- {entry['title']} ({entry['docType']}): " +
-                 (f"removes {', '.join(entry['removed'])}" if entry['removed'] else 'no field is removed')
+                 (f"removes {', '.join(entry['removed'])}" if entry['removed'] else 'no property is removed')
                  for entry in replaced]
-      answer = QMessageBox.question(self, 'Replace item types', 'Replace changes the name, icon, shortcut, fields and '
+      answer = QMessageBox.question(self, 'Replace item types', 'Replace changes the name, icon, shortcut, properties and '
                                     'descriptions of these item types to those of the ELN file, and removes the '
-                                    'fields that are not in the ELN file. The values of existing items are kept.\n\n' +
+                                    'properties that are not in the ELN file. The values of existing items are kept.\n\n' +
                                     '\n'.join(details) + '\n\nReplace these item types?',
                                     defaultButton=QMessageBox.StandardButton.No)
       if answer != QMessageBox.StandardButton.Yes:

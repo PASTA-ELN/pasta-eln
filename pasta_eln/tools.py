@@ -83,7 +83,7 @@ class Tools:
     if command == 'cp':
       self.createLostAndFound()
 
-    helpString += 'Commands - clone from / to eLabFTW server:\n'
+    helpString += 'Commands - clone from / to ElabFTW server:\n'
     helpString += '  [ss]ync UPLOAD ALL\n'
     helpString += '  [sg]ync DOWNLOAD ALL\n'
     if command in {'ss','sg'}:

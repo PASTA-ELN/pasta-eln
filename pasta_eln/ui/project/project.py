@@ -5,6 +5,7 @@ import os
 from enum import Enum
 from typing import Any
 from anytree import Node, PreOrderIter
+from anytree.search import findall_by_attr
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, Qt, Slot
 from PySide6.QtGui import QAction, QResizeEvent, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QTextEdit, QVBoxLayout, QWidget
@@ -35,6 +36,7 @@ class Project(Widget):
     self.comm.changeProject.connect(self.change)
     self.comm.changeDetails.connect(self.onDetailsChanged)
     self.comm.backendThread.worker.beSendHierarchy.connect(self.onGetData)
+    self.comm.backendThread.worker.beSendDoc.connect(self.onGetDoc)
     self.hierarchy = Node('__none__')
     self.docProj:dict[str,Any] = {}
     self.projID = ''
@@ -72,6 +74,17 @@ class Project(Widget):
       self.docProj = doc
     self.hierarchy = hierarchy
     self.paint()
+
+
+  @Slot(dict)
+  def onGetDoc(self, doc:dict[str,Any]) -> None:
+    """Keep the names in the hierarchy up-to-date, e.g. after a folder was renamed; the tree updates itself
+
+    Args:
+      doc (dict): document sent by backend
+    """
+    for node in findall_by_attr(self.hierarchy, doc.get('id'), name='id'):
+      node.name = doc['name']
 
 
   @Slot(str, str)

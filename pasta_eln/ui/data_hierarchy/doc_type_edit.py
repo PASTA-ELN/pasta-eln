@@ -56,7 +56,7 @@ class DocTypeEditor(QDialog):
 
     self.row2 = QLineEdit(label)
     self.row2.setToolTip('Label shown to users. Start with an uppercase letter and end with s, as in "Samples".')
-    self.mainForm.addRow(QLabel('Display label'), self.row2)
+    self.mainForm.addRow(QLabel('Label'), self.row2)
 
     row3W = QWidget(self)
     row3L = QHBoxLayout(row3W)
@@ -99,7 +99,7 @@ class DocTypeEditor(QDialog):
     else:
       label    = self.row2.text()
       if not label.strip() or label in [i[0] for docType, i in self.docTypes.items() if docType!=self.docType]:
-        showMessage(self, 'Item type error', 'The display label is required and must be unique.', 'Critical')
+        showMessage(self, 'Item type error', 'The label is required and must be unique.', 'Critical')
         return
       icon     = '' if self.docType.startswith('x') else self.comboIcon.currentText()
       key      = '' if self.docType.startswith('x') else self.row4.text()

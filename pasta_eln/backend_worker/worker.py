@@ -40,7 +40,7 @@ class Task(Enum):
   SEND_TBL_COLUMN= (9 , '')                                        #keys: docType, newList
   EXTRACTOR_TEST = (10, 'Testing extractor:')                      #keys: fileName, style, recipe, saveFig
   EXTRACTOR_RERUN= (11, 'Rerun extractors:')                       #keys: docIDs, recipe
-  SYNC_ELAB      = (12, 'Sync data to eLabFTW server:')            #keys: projGroup, subtask
+  SYNC_ELAB      = (12, 'Sync data to ElabFTW server:')            #keys: projGroup, subtask
   EXPORT_ELN     = (13, 'Exporting to ELN:')    #keys: fileName, projID, docTypes | fileName, docIDs, docTypes
   IMPORT_ELN     = (14, 'Importing an ELN file:')                  #keys: fileName, projID
   SEND_REPOSITORY= (15, 'Uploading project to repository:')        #keys: projID, docTypes,repositories,metadata,uploadZenodo
@@ -315,7 +315,7 @@ class BackendWorker(QObject):
             if hasattr(sync, 'api') and sync.api.url:                             #if hostname and api-key given
               timeStart = time.perf_counter()
               stats = sync.sync(data['subtask'], progressCallback=self.beSendProgress.emit)
-              logging.debug('elabFTW sync stats: %s', stats)
+              logging.debug('ElabFTW sync stats: %s', stats)
               statsCount = Counter([i[1] for i in stats])
               if errorCount:= sum(count for code, count in statsCount.items() if code < 0):
                 headline = f'<b>Partial success:</b> Synchronized with server, but {errorCount} item(s) failed.'
@@ -328,14 +328,14 @@ class BackendWorker(QObject):
                                 if statsCount.get(k, 0))
               self.beSendTaskReport.emit(task, f'<p>{headline}<br><br><b>Items per action:</b><br>{msg}</p>', '', '')
             elif hasattr(sync, 'api'):
-              self.beSendTaskReport.emit(task, 'Nothing was synchronized: the eLabFTW server is not reachable, or it '
+              self.beSendTaskReport.emit(task, 'Nothing was synchronized: the ElabFTW server is not reachable, or it '
                                          'does not accept the API key. Check your internet connection, then verify '
                                          'the server in the configuration.', '', '')
             else:                                                                                  #if not given
               self.beSendTaskReport.emit(task, 'Specify a server address, API key and storage block in the '
                                          'configuration.', '', '')
           except OSError as e:                                           # connection lost, or no write access
-            logging.exception('eLabFTW synchronization failed')
+            logging.exception('ElabFTW synchronization failed')
             self.beSendTaskReport.emit(task, f'<b>Error:</b> The synchronization failed. {e}', '', '')
 
       elif task is Task.SEND_TBL_COLUMN and set(data.keys())=={'docType','newList'}:

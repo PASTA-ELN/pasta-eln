@@ -159,7 +159,7 @@ def test_tags(qtbot, comm):
   comm.uiSendSQL.emit([{'type':'many', 'cmd':'INSERT INTO tags VALUES (?,?)', 'list':[(docID,'one'), (docID,'two')]}])
   view = openList(qtbot, comm, '_tags_')
   qtbot.waitUntil(lambda: names(view).count('Example sample') == 2)
-  assert not view.newEntryButton.isVisible()                                                              # 64
+  assert not view.addItemButton.isVisible()                                                              # 64
   for row, name in enumerate(names(view)):
     if name == 'Example sample':
       view.model.setData(view.model.index(row, 0), Qt.CheckState.Checked.value, Qt.ItemDataRole.CheckStateRole)

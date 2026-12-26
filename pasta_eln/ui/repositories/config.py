@@ -47,7 +47,7 @@ class ConfigurationRepositories(ConfigurationTab):
     leftSide.setSpacing(SPACE.M)
     center.addWidget(leftSideW)
     leftSide.addWidget(QLabel('Zenodo'), 0, 0)
-    leftSide.addWidget(QLabel('URL'), 1, 0)
+    leftSide.addWidget(QLabel('Server address'), 1, 0)
     self.urlZenodo = QLineEdit(conf['zenodo']['url'])
     self.urlZenodo.setMinimumWidth(350)
     leftSide.addWidget(self.urlZenodo, 1, 1)
@@ -83,7 +83,7 @@ class ConfigurationRepositories(ConfigurationTab):
     rightSide.setSpacing(SPACE.M)
     center.addWidget(rightSideW)
     rightSide.addWidget(QLabel('Dataverse'), 0, 0)
-    rightSide.addWidget(QLabel('URL'), 1, 0)
+    rightSide.addWidget(QLabel('Server address'), 1, 0)
     self.urlDatavese = QLineEdit(conf['dataverse']['url'])
     self.urlDatavese.setMinimumWidth(350)
     rightSide.addWidget(self.urlDatavese, 1, 1)
@@ -145,7 +145,7 @@ class ConfigurationRepositories(ConfigurationTab):
     if command[0] is Command.CHECK_ZENODO:
       url = self.urlZenodo.text().strip()
       if re.match(r'(http:|https:)+\/\/[\w\.]+', url) is None:
-        showMessage(self, 'Repository configuration error', 'Invalid URL')
+        showMessage(self, 'Repository configuration error', 'Invalid server address')
         return
       api = self.apiZenodo.text().strip()
       if re.match(r'\w{60}', api) is None:
@@ -164,7 +164,7 @@ class ConfigurationRepositories(ConfigurationTab):
     elif command[0] is Command.CHECK_DV1:
       url = self.urlDatavese.text().strip()
       if re.match(r'(http:|https:)+\/\/[\w\.]+', url) is None:
-        showMessage(self, 'Repository configuration error', 'Invalid URL')
+        showMessage(self, 'Repository configuration error', 'Invalid server address')
         return
       try:
         success, message = DataverseClient(url, '', '').checkServer()
@@ -177,7 +177,7 @@ class ConfigurationRepositories(ConfigurationTab):
     elif command[0] is Command.CHECK_DV2:
       url = self.urlDatavese.text().strip()
       if re.match(r'(http:|https:)+\/\/[\w\.]+', url) is None:
-        showMessage(self, 'Repository configuration error', 'Invalid URL')
+        showMessage(self, 'Repository configuration error', 'Invalid server address')
         return
       api = self.apiDataverse.text().strip()
       if re.match(r'\w{8}-\w{4}-\w{4}-\w{4}-\w{12}', api) is None:
@@ -219,7 +219,7 @@ class ConfigurationRepositories(ConfigurationTab):
                            ('dataverse', self.urlDatavese.text().strip(), self.apiDataverse.text().strip())):
       if (url or key) and (url, key) != self.verified[name]:
         return f'The entries of {name.capitalize()} were changed. Verify them first. To remove the server, empty the ' \
-               'URL and API key.'
+               'server address and API key.'
     if self.apiDataverse.text().strip() and self.dvDataverse.count() and not self.dvDataverse.currentData():
       return 'Select a sub-dataverse.'
     return ''

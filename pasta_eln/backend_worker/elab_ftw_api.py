@@ -1,4 +1,4 @@
-""" API for accessing an elabFTW server. That's API is inconvenient, complicated, """
+""" API for accessing an ElabFTW server. That's API is inconvenient, complicated, """
 import base64
 import copy
 import json
@@ -10,7 +10,7 @@ import requests  # only requirement; could be replaced with urllib to eliminate 
 
 
 class ElabFTWApi:
-  """ API for accessing an elabFTW server. That's API is inconvenient, complicated, """
+  """ API for accessing an ElabFTW server. That's API is inconvenient, complicated, """
 
 
   def __init__(self, url:str='invalid', apiKey:str='', verifySSL:bool=True):
@@ -27,7 +27,7 @@ class ElabFTWApi:
       url = input('Please enter the url: ').strip()
       url = url if url.startswith('htt') else f'https://{url}'
       url = url if url.endswith('/')     else f'{url}/'
-      print('Log-in to elabFTW server.')
+      print('Log-in to ElabFTW server.')
       print(f'Go to website: {url}ucp.php?tab=4, enter a name and as permission: read/write. Create the API key')
       apiKey = input('Copy-paste the api-key: ').strip()
 
@@ -64,7 +64,7 @@ class ElabFTWApi:
       content (dict): content to create
 
     Returns:
-      int: elabFTW id
+      int: ElabFTW id
     """
     response = self.session.post(self.url+entryType, json={} if content is None else content, **self.param)
     if response.status_code == 201:
@@ -79,7 +79,7 @@ class ElabFTWApi:
 
     Args:
       entryType (str): entryType to create, e.g. experiments, items, items_types, teams
-      identifier (int): elabFTW's identifier; list all if none is given
+      identifier (int): ElabFTW's identifier; list all if none is given
 
     Returns:
       dict: content read
@@ -99,7 +99,7 @@ class ElabFTWApi:
 
     Args:
       entryType (str): entryType to create, e.g. experiments, items, items_types
-      identifier (int): elabFTW's identifier
+      identifier (int): ElabFTW's identifier
       content (dict): content to update
 
     Returns:
@@ -130,7 +130,7 @@ class ElabFTWApi:
 
     Args:
       entryType (str): entryType to create, e.g. experiments, items, items_types
-      identifier (int): elabFTW's identifier
+      identifier (int): ElabFTW's identifier
 
     Returns:
       bool: success of operation
@@ -219,7 +219,7 @@ class ElabFTWApi:
 
     Args:
       entryType (str): entryType to create, e.g. experiments, items, items_types
-      identifier (int): elabFTW's identifier
+      identifier (int): ElabFTW's identifier
       uploadID (int): identifier of the upload
 
     Returns:
@@ -238,8 +238,8 @@ class ElabFTWApi:
 
     Args:
       entryType (str): entryType to create, e.g. experiments, items, items_types
-      identifier (int): elabFTW's identifier
-      elabData (dict): elabFTW's data of the upload
+      identifier (int): ElabFTW's identifier
+      elabData (dict): ElabFTW's data of the upload
 
     Returns:
       str: downloaded content str or byte-array

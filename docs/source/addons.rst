@@ -12,7 +12,7 @@ Add-Ons
       </div>
    </div>
 
-**Overview**: Add-ons are small Python programs that extend PASTA-ELN's functionality. Researchers can develop or adopt these tools and share them. Add-ons are categorized into :ref:`Extractors <extractors>` and :ref:`other add-ons <otherAddOns>`. Access them via "Configuration" > "Project Group" to specify their location.
+**Overview**: Add-ons are small Python programs that extend PASTA-ELN's functionality. Researchers can develop or adopt these tools and share them. Add-ons are categorized into :ref:`Extractors <extractors>` and :ref:`other add-ons <otherAddOns>`. Their location is set in **Other > Configuration > Project group**.
 
 .. _extractors:
 
@@ -51,7 +51,7 @@ HDF5 file, and an extractor then describes that HDF5 file.
    instrument wrote them; interpretations (e.g. surface detection, calibrations) go into the separate group
    ``/post_test_analysis/com_github_micromechanics``. The root attribute ``uri`` names the converter.
 3. PASTA-ELN adds the HDF5 file like any other file and uses ``extractor_hdf5.py``, which reads ``uri`` to select
-   the docType and plot, e.g. ``measurement/hdf5/indentation``.
+   the item type and plot, e.g. ``measurement/hdf5/indentation``.
 
 .. code-block:: python
 
@@ -154,7 +154,7 @@ project's **More** menu for the project folder. PASTA-ELN includes:
 Table Add-ons
 ^^^^^^^^^^^^^
 
-Table add-ons process the items of a table; open them via **More > Table add-ons**. **Analyze metadata** plots
+Table add-ons process the items of a list; open them via **More > Table add-ons**. **Analyze metadata** plots
 metadata of the items, and **Analyze data** plots the data in their files.
 
 .. raw:: html

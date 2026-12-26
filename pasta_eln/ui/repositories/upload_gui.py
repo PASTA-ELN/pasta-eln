@@ -81,7 +81,7 @@ class UploadGUI(QDialog):
     self.leTitle.setMinimumWidth(400)
     leftSide.addWidget(self.leTitle, 1, 1)
     leftSide.addWidget(QLabel('Description'), 2, 0)
-    self.leDescription = QLineEdit(self.docProject['comment'])
+    self.leDescription = QLineEdit(self.docProject.get('', {}).get('objective', [''])[0])
     leftSide.addWidget(self.leDescription, 2, 1)
     leftSide.addWidget(QLabel('Keywords'), 3, 0)
     self.leKeywords = QLineEdit(', '.join(self.docProject['tags']))

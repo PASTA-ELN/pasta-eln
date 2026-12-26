@@ -71,7 +71,7 @@ class Form(QDialog):
 
     # GUI elements
     if self.flagNewDoc:
-      self.setWindowTitle('Create new item')
+      self.setWindowTitle('Add item')
     else:
       self.setWindowTitle('Edit item')
     self.setMinimumSize(QSize(800, 600))
@@ -542,7 +542,7 @@ class Form(QDialog):
       for key, value in self.comm.docTypesTitles.items():
         if not key.startswith('x'):
           self.docTypeComboBox.addItem(value['title'], userData=key)
-      self.docTypeComboBox.addItem('_UNIDENTIFIED_', userData='-')
+      self.docTypeComboBox.addItem('Unidentified', userData='-')
       advancedLayout.addRow('Item type', self.docTypeComboBox)
 
 

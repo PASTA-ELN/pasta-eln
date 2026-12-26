@@ -1,4 +1,4 @@
-""" Config tab on project groups: folders and eLabFTW server """
+""" Config tab on project groups: folders and ElabFTW server """
 import copy
 import json
 import logging
@@ -26,7 +26,7 @@ HIDDEN_KEY = '--- API key hidden ---'
 
 
 class ProjectGroup(ConfigurationTab):
-  """ Config tab on project groups: folders and eLabFTW server """
+  """ Config tab on project groups: folders and ElabFTW server """
   def __init__(self, comm:Communicate):
     """
     Initialization
@@ -77,7 +77,7 @@ class ProjectGroup(ConfigurationTab):
 
     self.formL.addItem(QSpacerItem(0, 5, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed), 3, 0, 1,
                        self.formL.columnCount())
-    self.formL.addWidget(QLabel('Central eLabFTW server'), 4, 0)
+    self.formL.addWidget(QLabel('Central ElabFTW server'), 4, 0)
 
     self.formL.addWidget(QLabel('\tServer address:'),      5, 0)
     self.serverLabel = QLineEdit('server')
@@ -155,7 +155,7 @@ class ProjectGroup(ConfigurationTab):
       if not config['local']['path']:
         message = f'The data folder of project group "{name}" is not set.'
       elif config['remote'] and config['remote'] != self.verified.get(name):
-        message = f'The eLabFTW server of project group "{name}" was changed. Verify the server address, API key and ' \
+        message = f'The ElabFTW server of project group "{name}" was changed. Verify the server address, API key and ' \
                   'storage block. To remove the server, empty the server address and API key.'
       if message:
         self.selectGroup.setCurrentText(name)
@@ -272,18 +272,18 @@ class ProjectGroup(ConfigurationTab):
       headers = {'Content-type': 'application/json', 'Accept': 'text/plain'}
       try:
         res = requests.get(f'{url}info', headers=headers, verify=True, timeout=15)
-        if res.status_code not in (200, 401):                              # 401: eLabFTW asks for the API key
+        if res.status_code not in (200, 401):                              # 401: ElabFTW asks for the API key
           raise ValueError(f'Status {res.status_code}')
         res.json()
         self.row3Button.setTestResult(True)
       except Exception as e:
         self.row3Button.setTestResult(False)
-        showMessage(self, 'Configuration error', f'No eLabFTW server found at {url}: {e}')
+        showMessage(self, 'Configuration error', f'No ElabFTW server found at {url}: {e}')
 
     elif command[0] is Command.TEST_API_HELP:
       link = f'Go to: {config["remote"]["url"].removesuffix("api/v2/")}ucp.php?tab=4\n\n' if config['remote'].get('url','') else ''
       showMessage(self, 'Help', f'### How to obtain an API key to access the server:\n\n{link}'
-                  'On the eLabFTW server:\n\nClick on the User Symbol in the top right\n\nGo to "Settings"\n\n'
+                  'On the ElabFTW server:\n\nClick on the User Symbol in the top right\n\nGo to "Settings"\n\n'
                   'Open the tab "API keys"\n\nCreate a new API key:\n\n  a) Specify a name, like "pasta_eln"\n\n  b) '
                   'Change the permissions to "Read/Write"\n\n  c) Click on "Generate new API key"\n\nCopy+Paste that '
                   'key into the text box on the right-hand side')
@@ -295,7 +295,7 @@ class ProjectGroup(ConfigurationTab):
         if res.status_code!=200:
           raise ValueError(f'Wrong API key. Status {res.status_code}')
         if int(res.json().get('elabftw_version','0.0.0').split('.')[0])<5:
-          raise ValueError('Old eLabFTW server installation')
+          raise ValueError('Old ElabFTW server installation')
         elabApi  = ElabFTWApi(url, config['remote']['key'])
         response = elabApi.readEntry('items?q=category%3AProjectGroup&state=1,2&scope=3&limit=9999')
         if response==[{}]:                                           # answer of readEntry in case of an error
@@ -308,7 +308,7 @@ class ProjectGroup(ConfigurationTab):
       self.elabApi = elabApi
       self.row4Button2.setTestResult(True)
       if not response:
-        showMessage(self, 'Configuration error', 'Please ask your database admin to add your project group or groups.')
+        showMessage(self, 'Configuration error', 'Ask your ElabFTW admin to add a storage block for your project group.')
       self.serverProjectGroupLabel.clear()
       for i in response:
         self.serverProjectGroupLabel.addItem(i['title'], {'title':i['title'], 'id':i['id'], 'canRead':i['canread'],
@@ -334,7 +334,7 @@ class ProjectGroup(ConfigurationTab):
           raise ValueError('The storage block could not be read')
         if command[0] is Command.TEST_SERVERPG:
           if entry.get('state') == ELAB_STATE_ARCHIVED:
-            raise ValueError('This storage block is archived and cannot be changed. Ask your eLabFTW admin.')
+            raise ValueError('This storage block is archived and cannot be changed. Ask your ElabFTW admin.')
           body = entry.get('body') or ''
           body = body if PROJECT_GROUP_NOTICE in body else PROJECT_GROUP_NOTICE+body
           body+= f'<br>Tested access by {self.configuration["userID"]} on {datetime.now().isoformat()} <br>'
@@ -351,7 +351,7 @@ class ProjectGroup(ConfigurationTab):
       hierarchy = parseDataHierarchy(entry.get('metadata'))
       if hierarchy is None:
         showMessage(self, 'Configuration error', 'The storage block has no valid data hierarchy. Some user has'
-                    ' to upload data to eLabFTW once.')
+                    ' to upload data to ElabFTW once.')
         return
       button = QMessageBox.question(self, 'Replace data hierarchy?', 'Do you want to replace the local data hierarchy '
                                     f'by the one from the server ({len(hierarchy["docTypes"])} item types)?',

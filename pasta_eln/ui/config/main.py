@@ -36,7 +36,7 @@ class Configuration(QDialog):
     """
     super().__init__()
     self.comm = comm
-    self.setWindowTitle('Configure PASTA-ELN')
+    self.setWindowTitle('Configuration')
     self.setMinimumWidth(1200)
 
     # GUI elements

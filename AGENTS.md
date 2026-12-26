@@ -67,19 +67,17 @@ For coverage-guided iteration, use `python -c "import releaseVersion; raise Syst
 - **Menus of an item only show what is possible for this item.** Entries that do not apply are hidden, not greyed out and not without effect. This is only about menus of an item: entries of the main menu stay greyed out
 - **Dialogs save everything or nothing, and only on Save.** If a check fails, show a message and keep the dialog open with all entries. Escape, Cancel and the window button discard without asking; only the edit form asks if autosave is on
 
-## eLabFTW Synchronization
+## ElabFTW Synchronization
 
-- Each user defines their own docTypes; nothing about docTypes is shared across users or the eLabFTW team. The data hierarchy is saved in the metadata of the user's storage block (a resource of the admin-created category `ProjectGroup`); the local hierarchy always wins.
-- Measurements become experiments; all other items become resources. Pasta does not use eLabFTW templates or categories: do not create, read, or assign them.
+- Each user defines their own docTypes; nothing about docTypes is shared across users or the ElabFTW team. The data hierarchy is saved in the metadata of the user's storage block (a resource of the admin-created category `ProjectGroup`); the local hierarchy always wins.
+- Measurements become experiments; all other items become resources. Pasta does not use ElabFTW templates or categories: do not create, read, or assign them.
 - Each entry carries its docType in `metadata.extra_fields.itemType` (e.g. `sample/rectangle`; `x0` -> `project`, `x1` -> `folder`), so users can filter with `extrafield:itemType:sample%`. Pasta writes it and never reads it back.
 - The whole project group is synchronized, including hidden items and items without a project.
-- Save each new eLabFTW ID to SQLite right after creating the server entry, so an interrupted sync leaves no orphaned "Untitled" entries.
-- Verify eLabFTW API behaviour against the server version's `apidoc/v2/openapi.yaml` or a test server; list reads depend on the user's `limit`/`scope` preferences unless set explicitly.
+- Save each new ElabFTW ID to SQLite right after creating the server entry, so an interrupted sync leaves no orphaned "Untitled" entries.
+- Verify ElabFTW API behaviour against the server version's `apidoc/v2/openapi.yaml` or a test server; list reads depend on the user's `limit`/`scope` preferences unless set explicitly.
 
 ## GitHub Issues
 
 The authoritative issue set is GitHub Issues plus the **Repository maintenance items** in `README.md`; record actionable findings in the appropriate place. For issue writes, use authenticated `gh` if the connector cannot write: check `gh auth status`, preserve real line breaks, and remove labels with `gh issue edit <number> --remove-label "<exact label>"` followed by verification.
-
-The decisions on the UI issues (GitHub #690, same numbers) are only in `UI_AUDIT.md`: read the **Decision** line before fixing one. Remove this paragraph when all are fixed.
 
 Before implementing `#<number>`, read its body and every comment in chronological order; later comments may supersede earlier text. Implement and verify every explicitly scoped surface, and report unmet or ambiguous requirements rather than silently narrowing scope.

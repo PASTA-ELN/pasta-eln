@@ -196,9 +196,9 @@ class Details(Widget):
     self.contentPreviewW.hide()
     # Init the collapsible Items that contain all the details
     detailsItem = DetailsHierItem(self.comm, 'Details', dataHierarchyNode)
-    userItem    = DetailsHierItem(self.comm, 'User Metadata', dataHierarchyNode)
-    vendorItem  = DetailsHierItem(self.comm, 'Vendor Metadata', dataHierarchyNode, startCollapsed=True)
-    elnItem     = DetailsHierItem(self.comm, 'ELN Details', dataHierarchyNode, startCollapsed=True)
+    userItem    = DetailsHierItem(self.comm, 'User metadata', dataHierarchyNode)
+    vendorItem  = DetailsHierItem(self.comm, 'Vendor metadata', dataHierarchyNode, startCollapsed=True)
+    elnItem     = DetailsHierItem(self.comm, 'ELN details', dataHierarchyNode, startCollapsed=True)
     # Populate the Content/Image
     for key in self.data:
       if key == 'name':
@@ -294,7 +294,7 @@ class Details(Widget):
     addAction('Show history', self,  Command.SHOW_HISTORY, self.actionsMenu)
     hidden = any(not branch['show'][-1] for branch in self.data['branch'])
     addAction('Show item' if hidden else 'Hide item', self, Command.HIDE_ITEM, self.actionsMenu)
-    addAction('Close details', self, Command.HIDE_DETAILS, self.actionsMenu)
+    addAction('Close Details', self, Command.CLOSE_DETAILS, self.actionsMenu)
     self.actionsMenu.addSeparator()
     addAction('Remove…', self,       Command.REMOVE,       self.actionsMenu)
 
@@ -406,7 +406,7 @@ class Details(Widget):
           self.comm.changeProject.emit(stack.split('/')[0], '')
         else:
           self.comm.changeTable.emit(self.data['type'][0], self.comm.projectID, '')
-    elif commandType is Command.HIDE_DETAILS:
+    elif commandType is Command.CLOSE_DETAILS:
       self.comm.changeDetails.emit(DetailContext())                 # all widgets know that details are hidden
 
 
@@ -494,7 +494,7 @@ class Command(Enum):
   SAVE_EXTRACTED_IMAGE = 5
   OPEN_FOLDER          = 6
   HIDE_ITEM            = 7
-  HIDE_DETAILS         = 8
+  CLOSE_DETAILS        = 8
   OPEN_LIST            = 9
   OPEN_EXTERNAL        = 10
   REMOVE               = 11

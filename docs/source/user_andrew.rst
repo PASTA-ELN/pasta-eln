@@ -19,13 +19,13 @@ User Story: Andrew
 
 * **Task Structuring**: Within the project view, Andrew creates folders for the necessary steps and smaller, manageable sub-steps. Each folder is represented on the **hard drive within the project directory**, mirroring the project hierarchy.
 
-* **Including Data**: During task execution, Andrew collects relevant files by moving or copying them into the respective hard drive folder and then **scans the project hierarchy** to extract metadata. Alternatively, he employs the **drag-and-drop feature** to add files directly into the project view, maintaining the project structure.
+* **Including Data**: During task execution, Andrew collects relevant files by moving or copying them into the respective hard drive folder and then uses **More > Scan project** to extract metadata. Alternatively, he employs the **drag-and-drop feature** to add files directly into the project view, maintaining the project structure.
 
 * **Annotation**: Andrew enhances his research documentation by adding **comments, tags, and ratings** to each measurement and task. This practice aids in recording observations and thoughts, proving invaluable during thesis writing and publication preparation.
 
 * **Linking Resources**: To document the samples or devices used, Andrew **links measurements to existing samples, devices, or procedures**. This linkage facilitates future reference when detailing scientific methods.
 
-* **Workflow Organization**: Andrew utilizes the "Workflows" category to manage experimental workflows, which include the subcategories  **Workflow Plan**, **Workflow Log**, and **Procedure**. The Workflow Plan provides a high-level overview, Procedures detail individual steps akin to standard operating procedures, and the Workflow Log captures deviations from the original plan.
+* **Workflow Organization**: Andrew utilizes the item type **Workflows** to manage experimental workflows, which include the subtypes **Workplans**, **Worklogs**, and **Procedures**. The workplan provides a high-level overview, procedures detail individual steps akin to standard operating procedures, and the worklog captures deviations from the original plan.
 
 * **Metadata Entry**: For manually entered metadata, such as notes on result quality or experimental processes, Andrew enters the value in the corresponding defined field, commonly **comment** or **content**, in the item's form view.
 

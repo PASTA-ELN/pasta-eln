@@ -17,11 +17,11 @@ User Story: Brenda
 
 * **Project Creation**: Brenda begins by creating a new project and transferring the central results of her thesis into the objective field.
 
-* **Data Import**: She imports the entire folder structure of her thesis into the project directory. The folder structure is organized according to her previous preferences, with data files named systematically from the start of her thesis. Brenda then uses the **scan project hierarchy** feature to extract metadata from the data files. Given the large volume of data, she lets this process run overnight, ensuring that metadata is automatically retrieved while preserving the existing folder structure.
+* **Data Import**: She imports the entire folder structure of her thesis into the project directory. The folder structure is organized according to her previous preferences, with data files named systematically from the start of her thesis. Brenda then uses **More > Scan project** to extract metadata from the data files. Given the large volume of data, she lets this process run overnight, ensuring that metadata is automatically retrieved while preserving the existing folder structure.
 
 * **Annotation**: After integrating the data collection, Brenda manually can add **additional metadata, comments, and links** to other items, such as samples or procedures, to enhance the dataset's usability.
 
-* **Publishing Data to Repositories**: Brenda ensures that the **Author** and **Repository** tabs in **Configuration** are correctly set up. She can verify the Zenodo or Dataverse connection there. Once configured, she opens a project and selects **Project > Upload to repository**. The upload dialog lets her review the title, description, keywords, category/community, additional metadata, and item types before uploading to Zenodo or Dataverse.
+* **Publishing Data to Repositories**: Brenda ensures that the **Author** and **Repository** tabs in **Configuration** are correctly set up. She can verify the Zenodo or Dataverse connection there. Once configured, she opens a project and selects **Project > Upload project to repository**. The upload dialog lets her review the title, description, keywords, category/community, additional metadata, and item types before uploading to Zenodo or Dataverse.
 
 This workflow highlights PASTA-ELN's adaptability in managing and integrating large datasets with minimal user input, as well as its user-friendly approach to publishing data in repositories like Zenodo and Dataverse.
 

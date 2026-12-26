@@ -58,8 +58,8 @@ class TableView(Widget):
     self.subTypeCombo.currentTextChanged.connect(self.onSubTypeChanged)
     self.buttonbarL.addWidget(self.subTypeCombo)
     self.buttonbarL.addStretch()
-    self.newEntryButton = Button('New item', self, Command.NEW_ENTRY, self.buttonbarL, icon='ri.add-fill',
-                                 style=ButtonStyle.HIGHLIGHTED)
+    self.addItemButton = Button('Add item', self, Command.ADD_ITEM, self.buttonbarL, icon='ri.add-fill',
+                                style=ButtonStyle.HIGHLIGHTED)
     self.actionButton   = Button('Actions',   self, layout=self.buttonbarL, icon='ri.task-line',
                                style=ButtonStyle.PRIMARY)
     self.actionMenu = QMenu(self)
@@ -235,7 +235,7 @@ class TableView(Widget):
 
     self.galleryAction.setVisible(self.docType.startswith('measurement'))
     self.rerunExtractorsAction.setVisible(not self.docType.startswith('x'))        # folders have no extractor
-    self.newEntryButton.setVisible(self.docType != '_tags_')
+    self.addItemButton.setVisible(self.docType != '_tags_')
     self.changeColumnsAction.setVisible(self.docType not in ('-', '_tags_'))
     self.showHiddenAction.setText('Hide hidden items' if self.showAll else 'Show hidden items')
     self.filterW.setVisible(bool(self.filterRows))
@@ -280,7 +280,7 @@ class TableView(Widget):
     selectedRows = sorted(self.gallery.row(item) for item in self.gallery.selectedItems()) if self.gallery.isVisible() \
                    else [row for row, checked in enumerate(self.model.checkedRows) if checked]
     selected = list(dict.fromkeys(self.model.documentIds[row] for row in selectedRows))# tags: item in several rows
-    if commandType is Command.NEW_ENTRY:
+    if commandType is Command.ADD_ITEM:
       if self.docType == 'workflow/workplan':
         WorkplanCreatorDialog(self.comm).exec()
       else:
@@ -566,7 +566,7 @@ def normalizeColumns(view: QTableView) -> None:
 
 class Command(Enum):
   """Commands exposed by the document list toolbar"""
-  NEW_ENTRY = 1
+  ADD_ITEM = 1
   TOGGLE_SELECTION = 2
   GROUP_EDIT = 3
   SEQUENTIAL_EDIT = 4

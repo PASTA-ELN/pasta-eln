@@ -14,7 +14,7 @@ from xdg import Mime
 
 PASTA_ELN_EXTRACTOR_API = 2
 MAX_SIZE = 400                                                           # pixels of the preview's longer side
-MAX_CONTENT = 192                                                   # characters of text: Pasta-ELN stores 200
+MAX_CONTENT = 192                                                   # characters of text: PASTA-ELN stores 200
 DATABASE = Path(__file__).parent.parent/'Resources'
 BOMS = {codecs.BOM_UTF8:'utf-8-sig', codecs.BOM_UTF16_LE:'utf-16', codecs.BOM_UTF16_BE:'utf-16'}   # byte-order marks
 

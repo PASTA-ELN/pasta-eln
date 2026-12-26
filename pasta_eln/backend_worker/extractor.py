@@ -275,7 +275,8 @@ class ExtractorManager:
     """
     content = {}
     report = outputString(outputStyle, 'h2', 'Report on extractor test')
-    htmlStr= 'Please visit <a href="https://pasta-eln.github.io/pasta-eln/extractors.html#'
+    htmlStr= 'Please visit <a href="https://pasta-eln.github.io/pasta-eln/addons.html#' \
+             'troubleshooting-extractor-issues">website</a>'
     success = True
     if isinstance(filePath, str):
       filePath = Path(filePath)
@@ -287,7 +288,7 @@ class ExtractorManager:
         logging.exception('Could not download file from internet %s', filePath.as_posix())
         success = False
         report += outputString(outputStyle, 'error', 'Could not download file from internet')
-        report += outputString(outputStyle, 'error', f'{htmlStr}download-error">website</a>')
+        report += outputString(outputStyle, 'error', htmlStr)
         return report, ''
       filePath = tempFilePath
     report += outputString(outputStyle, 'info', f'Check file: {str(filePath)}')
@@ -328,7 +329,7 @@ class ExtractorManager:
       except Exception:
         success = False
         report += outputString(outputStyle, 'error', 'Python error in extractor')
-        report += outputString(outputStyle, 'error', f'{htmlStr}python-error">website</a>')
+        report += outputString(outputStyle, 'error', htmlStr)
         report += outputString(outputStyle, 'error', traceback.format_exc(limit=3))
     if success:
       if 'style' in content:
@@ -365,7 +366,7 @@ class ExtractorManager:
         except (TypeError, ValueError):
           success = False
           report += outputString(outputStyle, 'error', 'Some JSON format does not fit in metaVendor')
-          report += outputString(outputStyle, 'error', f'{htmlStr}metadata-error">website</a>')
+          report += outputString(outputStyle, 'error', htmlStr)
           for key, value in metaVendor.items():
             try:
               _ = json.dumps(value, ensure_ascii=False)
@@ -383,7 +384,7 @@ class ExtractorManager:
         report += 'User entries: '+str(len(content['metaUser']))+'.<br>'
       except (TypeError, ValueError):
         report += outputString(outputStyle,'error', 'Some JSON format does not fit in metaUser')
-        report += outputString(outputStyle, 'error', f'{htmlStr}metadata-error">website</a>')
+        report += outputString(outputStyle, 'error', htmlStr)
         #iterate keys
         for key in content['metaUser']:
           try:
@@ -396,7 +397,7 @@ class ExtractorManager:
     if success and isinstance(content.get('image',''),Image.Image):
       success = False
       report += outputString(outputStyle,'error','Image is a PIL image: not a base64 string')
-      report += outputString(outputStyle, 'error', f'{htmlStr}pillow-image">website</a>')
+      report += outputString(outputStyle, 'error', htmlStr)
       # print('Encode image via the following: pay attention to jpg/png which is encoded twice\n```')
       # print('from io import BytesIO')
       # print('figfile = BytesIO()')
@@ -406,7 +407,7 @@ class ExtractorManager:
     if success and isinstance(content.get('image',''), mpaxes._axes.Axes):  # pylint: disable=protected-access
       success = False
       report += outputString(outputStyle,'error','Image is a matplotlib axis: not a base64 string')
-      report += outputString(outputStyle, 'error', f'{htmlStr}matplotlib">website</a>')
+      report += outputString(outputStyle, 'error', htmlStr)
       # print('**Warning: image is a matplotlib axis: not a svg string')
       # print('  figfile = StringIO()')
       # print('plt.savefig(figfile, format="svg")')

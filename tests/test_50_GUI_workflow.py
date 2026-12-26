@@ -229,7 +229,7 @@ def test_core_gui_workflow(qtbot, caplog):
     trigger_menu_action(table.viewMenu, 'Gallery view')
     qtbot.waitUntil(table.table.isVisible, timeout=30_000)
     capture_step(window, frames)
-    click_form_trigger_and_save(qtbot, table.newEntryButton, 'GUI workflow entry',
+    click_form_trigger_and_save(qtbot, table.addItemButton, 'GUI workflow entry',
                                 'Created by the core GUI workflow test.')
     capture_step(window, frames)
     # Refresh the table after the worker commits the new document
@@ -248,7 +248,7 @@ def test_core_gui_workflow(qtbot, caplog):
     capture_step(window, frames)
     # Close and reopen the details pane through its Actions menu
     details.actionsButton.click()
-    trigger_menu_action(details.actionsMenu, 'Close details')
+    trigger_menu_action(details.actionsMenu, 'Close Details')
     qtbot.waitUntil(lambda: not details.isVisible(), timeout=30_000)
     capture_step(window, frames)
     modelRow = table.table.model().documentIds.index(createdID)
