@@ -54,71 +54,17 @@ def test_simple(qtbot, caplog):
   assert res[0]
 
   # test dataverse
-  metadataDataverse = {
-    'datasetVersion': {
-      'metadataBlocks': {
-        'citation': {
-          'fields': [
-            {
-              'typeName': 'title',
-              'value': 'Default Dataset Title',
-              'typeClass': 'primitive'
-            },
-            {
-              'typeName': 'author',
-              'value': [
-                {
-                  'authorName': {
-                    'value': 'Default Author'
-                  },
-                  'authorAffiliation': {
-                    'value': 'Default Institution'
-                  }
-                }
-              ],
-              'typeClass': 'compound'
-            },
-            {
-              'typeName': 'datasetContact',
-              'value': [
-                {
-                  'datasetContactEmail': {
-                    'value': 'contact@example.com'
-                  },
-                  'datasetContactName': {
-                    'value': 'Default Contact'
-                  }
-                }
-              ],
-              'typeClass': 'compound'
-            },
-            {
-              'typeName': 'dsDescription',
-              'value': [
-                {
-                  'dsDescriptionValue': {
-                    'value': 'This is a default description for the dataset.'
-                  }
-                }
-              ],
-              'typeClass': 'compound'
-            },
-            {
-              'typeName': 'subject',
-              'value': ['Computer and Information Science'],
-              'typeClass': 'controlledVocabulary'
-            }
-          ]
-        }
-      }
-    }
-  }
   client = DataverseClient(conf['dataverse']['url'], conf['dataverse']['key'], conf['dataverse']['dataverse'])
   assert client.checkServer()[0]
   assert client.checkAPIKey()
   fOutName = Path(tempfile.gettempdir())/'test_datavese.txt'
   with open(fOutName, 'w') as fOut:
     fOut.write('This is a test file for Dataverse upload.')
+  metadataDataverse = client.prepareMetadata({
+    'title': 'Default Dataset Title', 'description': 'This is a default description for the dataset.',
+    'keywords': ['test', 'dataverse'], 'category': 'Computer and Information Science', 'additional': {},
+    'author': {'first': 'Default', 'last': 'Author', 'email': 'contact@example.com', 'orcid': '',
+               'organizations': [{'organization': 'Default Institution', 'rorid': ''}]}})
   res = client.uploadRepository(metadataDataverse, fOutName)
   print(f'Dataverse test {res[1]}')
   assert res[0]

@@ -256,7 +256,10 @@ class MainWindow(QMainWindow):
       fileName = QFileDialog.getOpenFileName(self, 'Import ELN file', str(Path.home()), '*.eln')[0]
       if fileName != '':
         schemas = {docType: self.comm.dataHierarchyNodes[docType] for docType in self.comm.docTypesTitles}
-        if tasks := importDocTypes(self, schemas, fileName):            # docTypes that differ from this group
+        tasks = importDocTypes(self, schemas, fileName)                 # docTypes that differ from this group
+        if tasks is None:
+          return
+        if tasks:
           self.comm.uiSendSQL.emit(tasks)
           self.comm.start()                                                                  # reload docTypes
         self.comm.uiRequestTask.emit(Task.IMPORT_ELN, {'fileName': fileName, 'projID': self.comm.projectID})

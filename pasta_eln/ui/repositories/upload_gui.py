@@ -37,8 +37,7 @@ class UploadGUI(QDialog):
     self.leKeywords                    = QLineEdit()
     self.leCategory                    = QLineEdit()
     self.leAdditional                  = QLineEdit()
-    self.allDocTypes:list[list[str]]   = []
-    self.allCheckboxes:list[QCheckBox] = []
+    self.allCheckboxes:dict[str,QCheckBox] = {}                                            # docType: checkbox
 
     if not self.comm.projectID:
       showMessage(self, 'Repository upload error', 'Open a project before uploading.', 'Critical')
@@ -98,8 +97,7 @@ class UploadGUI(QDialog):
     separator.setFrameShadow(QFrame.Shadow.Sunken)
     center.addWidget(separator)
 
-    self.allDocTypes = [[k,v['title']] for k,v in self.comm.docTypesTitles.items()]
-    projectString = ', '.join(i[1] for i in self.allDocTypes if i[0].startswith('x'))
+    projectString = ', '.join(v['title'] for k,v in self.comm.docTypesTitles.items() if k.startswith('x'))
     rightSideW = QWidget(self)
     rightSide = QVBoxLayout(rightSideW)
     rightSide.setSpacing(SPACE.M)
@@ -107,15 +105,15 @@ class UploadGUI(QDialog):
     center.addWidget(rightSideW)
     rightSide.setAlignment(Qt.AlignTop)                                           # type: ignore[attr-defined]
     Label('Include item types','h2', rightSide)
-    self.allCheckboxes = [QCheckBox(projectString, self)]
-    self.allCheckboxes[0].setChecked(True)
-    self.allCheckboxes[0].setDisabled(True)
-    rightSide.addWidget(self.allCheckboxes[0])
-    for i in self.allDocTypes:
-      if not i[0].startswith('x') and '/' not in i[0]:
-        checkbox = QCheckBox(i[1], self)                                     # pylint: disable=qt-local-widget
+    projects = QCheckBox(projectString, self)
+    projects.setChecked(True)
+    projects.setDisabled(True)
+    rightSide.addWidget(projects)
+    for docType, value in self.comm.docTypesTitles.items():
+      if not docType.startswith('x') and '/' not in docType:
+        checkbox = QCheckBox(value['title'], self)                           # pylint: disable=qt-local-widget
         checkbox.setChecked(True)
-        self.allCheckboxes.append(checkbox)
+        self.allCheckboxes[docType] = checkbox
         rightSide.addWidget(checkbox)
 
     #final button box
@@ -125,10 +123,10 @@ class UploadGUI(QDialog):
     buttonLineL.setContentsMargins(0, 0, 0, 0)
     self.mainL.addWidget(buttonLineW)
     buttonLineL.addStretch(1)
-    if 'zenodo' in repositories and 'url' in repositories['zenodo']:
+    if repositories.get('zenodo', {}).get('url'):
       Button('Upload to Zenodo', self, (Command.UPLOAD, True), buttonLineL,
              style=ButtonStyle.HIGHLIGHTED)
-    if 'dataverse' in repositories and 'url' in repositories['dataverse']:
+    if repositories.get('dataverse', {}).get('url'):
       Button('Upload to Dataverse', self, (Command.UPLOAD, False), buttonLineL,
              style=ButtonStyle.HIGHLIGHTED)
     Button('Cancel', self, (Command.CANCEL,), buttonLineL, tooltip='Discard changes')
@@ -146,7 +144,7 @@ class UploadGUI(QDialog):
     elif command[0] is Command.UPLOAD:
       assert len(command) == 2
       # collect docTypes and create ELN
-      docTypes = [i.text() for i in self.allCheckboxes if i.isChecked() and ', ' not in i.text()]
+      docTypes = [docType for docType, checkbox in self.allCheckboxes.items() if checkbox.isChecked()]
       try:
         additional = json.loads(self.leAdditional.text())
       except json.JSONDecodeError as e:

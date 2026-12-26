@@ -57,15 +57,13 @@ def main(comm, hierStack, widget, parameter={}):
     else:
         res = parameter['fileNames']
     stack = hierStack.split('/')
-    hierarchy, _ = getHierarchy(comm, stack[0])
-    hierarchy = find(hierarchy, lambda node: node.id == stack[-1])
+    # only visible items; if the folder itself is hidden: all its items
+    hierarchy = find(getHierarchy(comm, stack[0], False)[0], lambda node: node.id == stack[-1]) or \
+                find(getHierarchy(comm, stack[0])[0],        lambda node: node.id == stack[-1])
     qtDocument = QTextDocument()   #used for markdown -> html conversion
 
     out = ''
     for node in PreOrderIter(hierarchy):
-        hidden = not all(node.gui)        # is this node hidden?
-        if hidden:
-            continue
         doc = getDoc(comm, node.id)  # GET ALL INFORMATION OF THIS NODE
         output = '<div class="node">\n'
         # headline of each node: either as html headline or normal text, incl. the objective

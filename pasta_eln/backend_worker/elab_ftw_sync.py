@@ -79,7 +79,9 @@ MERGE_LABELS = {
       2:'2: other client -> client',
       3:'3: server -> client',
       4:'4: no change',
-      5:'5: BOTH CHANGE / Merge'
+      5:'5: BOTH CHANGE / Merge',
+      6:'6: changed on the server only, not uploaded',
+      7:'7: changed on this computer only, not downloaded'
     }
 
 
@@ -104,8 +106,8 @@ class Pasta2Elab:
     self.backend = backend
     configuration = self.backend.configuration
     self.projectGroup = projectGroup or configuration['defaultProjectGroup']
-    if not configuration['projectGroups'][self.projectGroup]['remote']['url'] or \
-       not configuration['projectGroups'][self.projectGroup]['remote']['key'] or \
+    if not configuration['projectGroups'][self.projectGroup]['remote'].get('url') or \
+       not configuration['projectGroups'][self.projectGroup]['remote'].get('key') or \
        'config' not in configuration['projectGroups'][self.projectGroup]['remote'] or \
        'id' not in configuration['projectGroups'][self.projectGroup]['remote']['config']:
       return
@@ -161,6 +163,9 @@ class Pasta2Elab:
 
     Returns:
       list: list of merge cases
+
+    Raises:
+      PermissionError: the project group on the server cannot be changed, nothing was synchronized
     """
     def updateEntryLocal(i:Node, mode:str, callback:Callable[[ElabFTWApi,str,int],str]=cliCallback,
                          idx:int=-1, count:int=-1) -> tuple[str,int]:
@@ -184,12 +189,8 @@ class Pasta2Elab:
       if progressCallback is not None:
         progressCallback('text', '### Start syncing with eLabFTW server\n#### Set up sync\nStart...')
       if not self.syncDocTypes():
-        message = (f'Cannot write to the project group {self.elabProjGroupID} on the server: it is archived '
-                   'or you do not have write access. Ask your admin.')
-        logging.error(message)
-        if progressCallback is not None:
-          progressCallback('append', f'\n\n**Error:** {message}')
-        return []
+        raise PermissionError(f'Cannot write to the storage block {self.elabProjGroupID} on the server: it is '
+                              'archived or you do not have write access. Ask your admin.')
       self.createIdDict()
       if progressCallback is not None:
         progressCallback('append', 'Done\n#### Sync each item\nStart...')
@@ -397,9 +398,9 @@ class Pasta2Elab:
       flagUpdateServer = True
       flagUpdateClient = False
       docMerged = copy.deepcopy(docClient)
+    #  - Case 6 and 7: only the side changed that this mode does not read
     if mergeCase<=0:
-      logging.error('No merge case set! %s', mode, exc_info=True)
-      return node.id, -1
+      return node.id, 6 if mode.startswith('s') else 7
 
     docMerged['dateSync'] = datetime.now().isoformat()
     # update client

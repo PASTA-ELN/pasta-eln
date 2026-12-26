@@ -40,6 +40,8 @@ Pasta-ELN installations share data through a project group (called storage block
 
 **Synchronized items**: all items of the project group are synchronized, including hidden items and items without a project.
 
+**Upload** transfers only changes made on this computer. Items that were changed only on the server are left as they are; the report lists their number.
+
 **Finding items in elabFTW**: measurements become experiments; all other items become resources without a category. Pasta-ELN does not use elabFTW categories or templates; templates created by earlier versions can be deleted. Each entry carries its item type in the custom field *itemType*, e.g. ``sample/rectangle``, ``project`` or ``folder``. To filter, enter in the elabFTW search bar:
 
 * ``extrafield:itemType:sample`` finds all entries of item type *sample* without subtype
@@ -68,7 +70,7 @@ Dataverse integration allows publishing PASTA projects on the `Dataverse platfor
 - *datasetContact* (string): defaults to the one in the list of authors
 - *dsDescription* (string): defaults to the project objective
 - *keyword* (list): defaults to the tags of this project
-- *subject* (choice): At least one subject from a controlled vocabulary
+- *subject* (choice): one subject from the controlled vocabulary of Dataverse, e.g. ``Engineering``; enter it as repository category
 - relatedPublications: is empty
 
 .. _zenodo1:

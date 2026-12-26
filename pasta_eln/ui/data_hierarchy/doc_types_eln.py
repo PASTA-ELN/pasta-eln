@@ -27,7 +27,7 @@ class ImportAction(Enum):
   REPLACE = 'Replace'
 
 
-def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileName:str='') -> list[dict[str,Any]]:
+def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileName:str='') -> list[dict[str,Any]] | None:
   """ Import docTypes from an ELN file, after a preview of the differences
 
   Args:
@@ -36,14 +36,15 @@ def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileNa
     fileName (str): ELN file whose items are imported next: no dialog if the docTypes do not differ; if empty, ask
 
   Returns:
-    list: SQL tasks that import the docTypes, not executed yet; empty if there is nothing to import
+    list: SQL tasks that import the docTypes, not executed yet; empty if there is nothing to import; None if the
+      user cancelled or the file cannot be read
   """
   withItems = bool(fileName)
   if not fileName:
     fileName = QFileDialog.getOpenFileName(widget, 'Import item types from ELN', str(Path.home()),
                                            'ELN file (*.eln)')[0]
   if not fileName:
-    return []
+    return None
   # read content from file
   try:
     with ZipFile(fileName) as elnFile:
@@ -69,7 +70,7 @@ def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileNa
                        {key:typeSettings.get(key,'') for key in ('icon','shortcut','view')} | {'fields':fields})
   except Exception as error:
     showMessage(widget, 'Cannot read ELN file', str(error), 'Critical')
-    return []
+    return None
   if not docTypeInfos:
     if not withItems:
       showMessage(widget, 'Nothing to import', 'This ELN file does not contain item types.')
@@ -98,7 +99,9 @@ def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileNa
   if withItems and all(entry['status']=='identical' for entry in comparison):
     return []
   importDialog = DocTypeImportDialog(comparison)
-  if not importDialog.exec() or not importDialog.importActions:
+  if not importDialog.exec():
+    return None
+  if not importDialog.importActions:
     return []
   # SQL tasks; the dialog offers ADD only for new docTypes, MERGE and REPLACE only for existing ones
   tasks:list[dict[str,Any]] = []

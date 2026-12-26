@@ -325,11 +325,16 @@ class BackendWorker(QObject):
               msg = '<br>'.join(f'{label}: {statsCount[k]}' for k, label in MERGE_LABELS.items()
                                 if statsCount.get(k, 0))
               self.beSendTaskReport.emit(task, f'<p>{headline}<br><br><b>Items per action:</b><br>{msg}</p>', '', '')
+            elif hasattr(sync, 'api'):
+              self.beSendTaskReport.emit(task, 'Nothing was synchronized: the eLabFTW server is not reachable, or it '
+                                         'does not accept the API key. Check your internet connection, then verify '
+                                         'the server in the configuration.', '', '')
             else:                                                                                  #if not given
-              self.beSendTaskReport.emit(task, 'Specify a server address and API key in the configuration.', '', '')
-          except ConnectionError as e:
-            logging.error('Connection-Error connecting to elabFTW server')
-            self.beSendTaskReport.emit(task, f'Error: Connection error to eLabFTW server\n{e}', '', '')
+              self.beSendTaskReport.emit(task, 'Specify a server address, API key and storage block in the '
+                                         'configuration.', '', '')
+          except OSError as e:                                           # connection lost, or no write access
+            logging.exception('eLabFTW synchronization failed')
+            self.beSendTaskReport.emit(task, f'<b>Error:</b> The synchronization failed. {e}', '', '')
 
       elif task is Task.SEND_TBL_COLUMN and set(data.keys())=={'docType','newList'}:
         self.backend.db.dataHierarchyChangeView(data['docType'], data['newList'])
@@ -355,6 +360,7 @@ class BackendWorker(QObject):
           docProject['branch'] = docProject['branch'][0] | {'op':'u'}
           self.backend.db.updateDoc(docProject, data['projID'])
           msg = 'Upload completed successfully.\nSaved upload information to the project.'
+          msg += ''.join(res0.partition('\n\n')[1:])                             # items that are not included
         else:
           msg = f'Upload failed: {res[1]}'
         self.beSendTaskReport.emit(task, msg, '', '')

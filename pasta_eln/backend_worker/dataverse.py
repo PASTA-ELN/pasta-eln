@@ -2,7 +2,6 @@
 - Author: Jithu Murugan, Steffen Brinckmann
 """
 import copy
-from datetime import datetime
 from json import dumps
 from os.path import basename
 from typing import Any
@@ -199,22 +198,31 @@ class DataverseClient(RepositoryClient):
         metadata (dict): The metadata to be prepared
 
     Returns:
-        dict: The prepared metadata
+        dict: name of the field in DATAVERSE_METADATA and its value; only fields that have a value
     """
+    def compound(**values:str) -> dict[str,dict[str,Any]]:
+      """
+      One entry of a field that consists of several subfields
+
+      Args:
+        values (str): value of each subfield
+
+      Returns:
+        dict: subfields that have a value
+      """
+      return {k: {'typeName':k, 'multiple':False, 'value':v,
+                  'typeClass':'controlledVocabulary' if k=='authorIdentifierScheme' else 'primitive'}
+              for k, v in values.items() if v}
+
     author = metadata['author']
-    additional = metadata.get('additional') or []
-    if isinstance(additional, dict):
-      additional = [additional]
-    fields = [{'typeName': 'title', 'value': metadata['title'], 'typeClass': 'primitive'},
-              {'typeName': 'author', 'value': [{'authorName': {'value': f"{author['last']}, {author['first']}"},
-                'authorIdentifier': {'value': author['orcid']},
-                'authorAffiliation': {'value': next((i['organization'] for i in author['organizations']), '')}}], 'typeClass': 'compound'},
-              {'typeName': 'datasetContact', 'value': [{'datasetContactEmail': {'value': author['email']},
-                'datasetContactName': {'value': f"{author['last']}, {author['first']}"}}], 'typeClass': 'compound'},
-              {'typeName': 'keywords', 'value': metadata['keywords'], 'typeClass': 'primitive'},
-              {'typeName': 'publicationDate', 'value': datetime.now().strftime('%Y-%m-%d'), 'typeClass': 'primitive'},
-              {'typeName': 'dsDescription', 'value': [{'dsDescriptionValue': {'value': metadata['description']}}],
-                'typeClass': 'compound'},
-              {'typeName': 'subject', 'value': [metadata['category']], 'typeClass': 'controlledVocabulary'}
-            ] + additional
-    return {'metadata': {'datasetVersion': {'metadataBlocks': {'citation': {'fields': fields}}}}}
+    name = f"{author['last']}, {author['first']}"
+    fields = {
+      'title': metadata['title'],
+      'author': [compound(authorName=name, authorIdentifier=author['orcid'],
+                          authorIdentifierScheme='ORCID' if author['orcid'] else '',
+                          authorAffiliation=next((i['organization'] for i in author['organizations']), ''))],
+      'datasetContact': [compound(datasetContactName=name, datasetContactEmail=author['email'])],
+      'dsDescription': [compound(dsDescriptionValue=metadata['description'])] if metadata['description'] else [],
+      'keyword': [compound(keywordValue=i) for i in metadata['keywords']],
+      'subject': [metadata['category']] if metadata['category'] else []}
+    return metadata['additional'] | {k:v for k, v in fields.items() if v}
