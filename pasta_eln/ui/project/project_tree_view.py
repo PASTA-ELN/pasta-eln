@@ -3,7 +3,7 @@ import logging
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QContextMenuEvent, QDropEvent, QMouseEvent, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox, QTreeView, QWidget
 from ...addons import callAddOn
@@ -11,7 +11,7 @@ from ...backend_worker.worker import Task
 from ..gui_actions import action
 from ..gui_communicate import Communicate
 from ..message_dialog import showMessage
-from .project_leaf_renderer import ProjectLeafRenderer
+from .project_leaf_renderer import MENU_BUTTON_MARGIN, MENU_BUTTON_SIZE, ProjectLeafRenderer
 
 SCROLL_SPEED = 25
 
@@ -47,7 +47,6 @@ class TreeView(QTreeView):
     self.setIndentation(40)
     self.renderer = ProjectLeafRenderer(self, self.comm)
     self.setItemDelegate(self.renderer)
-    self.renderer.contextMenuRequested.connect(self.showContextMenu)
     self.viewport().setMouseTracking(True)
     self.setExpandsOnDoubleClick(False)
     self.setAcceptDrops(True)
@@ -60,13 +59,22 @@ class TreeView(QTreeView):
 
 
   def mousePressEvent(self, event:QMouseEvent) -> None:
-    """Notify the project view when the current item is clicked again
+    """Open the menu of the three-dots button; notify the project view when the current item is clicked again
       Args:
         event (QMouseEvent): Qt event being handled
     """
-    clickedIndex = self.indexAt(event.position().toPoint())
+    position = event.position().toPoint()
+    clickedIndex = self.indexAt(position)
+    itemClicked = event.button() == Qt.MouseButton.LeftButton and clickedIndex.isValid()
+    itemRect = self.visualRect(clickedIndex)
+    buttonRect = QRect(itemRect.right() - MENU_BUTTON_SIZE - MENU_BUTTON_MARGIN, itemRect.top() + MENU_BUTTON_MARGIN,
+                       MENU_BUTTON_SIZE, MENU_BUTTON_SIZE)
+    if itemClicked and buttonRect.contains(position):
+      # not when the button is released: Details opens first and moves the button away from the mouse
+      self.showContextMenu(clickedIndex, event.globalPosition().toPoint())
+      return
     # save the item that was previously selected
-    sameItem = event.button() == Qt.MouseButton.LeftButton and clickedIndex.isValid() and clickedIndex == self.currentIndex()
+    sameItem = itemClicked and clickedIndex == self.currentIndex()
     # update things
     super().mousePressEvent(event)
     if sameItem:

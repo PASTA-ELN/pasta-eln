@@ -51,7 +51,7 @@ class Project(Widget):
     self.allDetails:QTextEdit | None       = None
     self.actHideDetail                     = QAction()
     self.actionFoldAll                     = QAction()
-    self.showDetailsAll                    = self.comm.configuration['uiState']['showDetailsAll']
+    self.showDetailsAll                    = False             # if all items of this project are in full view
     self.btnAddSubfolder:Button | None     = None
     self.btnMore:        Button | None     = None
     self.btnVisibility:  Button | None     = None
@@ -164,6 +164,7 @@ class Project(Widget):
     visibilityMenu = QMenu(self)
     self.actHideDetail = action('Compact project header',self, [Command.SHOW_PROJ_DETAILS],visibilityMenu)
     menuTextItems = 'Hide hidden items' if self.showAll else 'Show hidden items'
+    self.showDetailsAll = all(node.gui[0] for node in self.hierarchy.descendants)
     minimizeItems = 'Compact view' if self.showDetailsAll else 'Full view'
     action( menuTextItems,    self, [Command.HIDE_SHOW_ITEMS],  visibilityMenu)
     action( menuTextHidden,   self, [Command.HIDE],             visibilityMenu)
@@ -278,7 +279,6 @@ class Project(Widget):
           recursiveRowIteration(subIndex)
       recursiveRowIteration(self.tree.model().index(-1,0))
       self.showDetailsAll = not self.showDetailsAll
-      self.comm.saveUIState(showDetailsAll=self.showDetailsAll)
       self.actionFoldAll.setText('Compact view' if self.showDetailsAll else 'Full view')
     elif commandType is Command.HIDE_SHOW_ITEMS:
       self.showAll = not self.showAll
@@ -320,7 +320,7 @@ class Project(Widget):
     form = Form(self.comm, {'id':doc['id']})
     if form.exec() == 0 and 'id' in form.doc:                         # no id: user saved via 'Duplicate item'
       self.comm.uiRequestTask.emit(Task.DELETE_DOC, {'docID':doc['id'], 'stack':''})
-      self.comm.uiRequestHierarchy.emit(self.projID, self.showAll)
+    self.comm.uiRequestHierarchy.emit(self.projID, self.showAll)      # folder has its name now or was deleted
     return
 
 

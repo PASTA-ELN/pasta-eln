@@ -105,7 +105,7 @@ class UploadGUI(QDialog):
     center.addWidget(rightSideW)
     rightSide.setAlignment(Qt.AlignTop)                                           # type: ignore[attr-defined]
     Label('Include item types','h2', rightSide)
-    projects = QCheckBox(projectString, self)
+    projects = QCheckBox(projectString, self)                                # pylint: disable=qt-local-widget
     projects.setChecked(True)
     projects.setDisabled(True)
     rightSide.addWidget(projects)

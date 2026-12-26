@@ -32,6 +32,7 @@ class Communicate(QObject):
                                                 #      can also be used for hiding the details on right side if nothing to show
   changeDetails      = Signal(object)           # DetailContext sent from the project tree or a table to Details
   changeProject      = Signal(str, str)         # send docID,projectID from sidebar or main-table to projects
+  reloadViews        = Signal()                 # reload sidebar and open tab, e.g. after synchronization
   stopSequentialEdit = Signal()                 # in sequential edit, stop if there is a cancel
   # send data or data-request to backend
   commSendConfiguration = Signal(dict, str, bool)# send configuration, project-group-name, allowMigration to backend

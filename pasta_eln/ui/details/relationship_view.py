@@ -7,6 +7,7 @@ from PySide6.QtCore import QPointF, Qt, Slot
 from PySide6.QtGui import QColor, QPalette, QPen, QResizeEvent
 from PySide6.QtWidgets import (QCheckBox, QGraphicsLineItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView,
                                QGridLayout, QLabel, QSpinBox, QVBoxLayout, QWidget)
+from pasta_eln.ui.details.context import DetailContext, DetailOrigin
 from pasta_eln.ui.details.node_item import NodeItem
 from pasta_eln.ui.gui_communicate import Communicate
 
@@ -86,15 +87,13 @@ class RelationshipView(QWidget):
       self.graph = graph
       self.paint()
 
-  def centreOnNode(self, docID: str) -> None:
-    """Centre the view on a visible node
+  @Slot(str)
+  def onNodeClicked(self, docID: str) -> None:
+    """Open the item of a node in Details, as links in Details do; the graph then shows its relationships
       Args:
         docID (str): document identifier
     """
-    for item in self.scene.items():
-      if isinstance(item, NodeItem) and item.docID == docID:
-        self.view.centerOn(item)
-        return
+    self.comm.changeDetails.emit(DetailContext(docID, origin=DetailOrigin.LINK))
 
   def paint(self) -> None:
     """Render the selected neighbourhood using a compact radial layout"""
@@ -132,6 +131,8 @@ class RelationshipView(QWidget):
     for level in range(1, self.depthSpinBox.value() + 1):
       levelNodes = sorted((docID for docID in visible if distances[docID] == level),
                           key=lambda docID: (angles[parents[docID]], docID))   # children next to their parent
+      if not levelNodes:
+        break
       shift = (len(levelNodes) / sum(distances[docID] == level - 1 for docID in visible) - 1) / 2#centre group
       for index, docID in enumerate(levelNodes):
         angles[docID] = 2 * math.pi * (index - shift) / len(levelNodes) % (2 * math.pi)
@@ -145,7 +146,8 @@ class RelationshipView(QWidget):
     for docID, position in positions.items():
       item = NodeItem(docID, QColor('#d8b365' if docID == self.rootID else '#82b7d9'))
       item.setToolTip(nodes[docID]['name'])
-      item.clicked.connect(self.centreOnNode)
+      # queued: the graph, incl. this node, is cleared only after the node has handled the click
+      item.clicked.connect(self.onNodeClicked, type=Qt.ConnectionType.QueuedConnection)
       item.setPos(position)
       self.scene.addItem(item)
       label = QGraphicsSimpleTextItem(str(nodes[docID]['name'])[:28], item)

@@ -177,7 +177,7 @@ class DataAnalyse(QDialog):
     xCol = self.xAxisCB.currentText()
     yCol = self.yAxisCB.currentText()
     cCol = self.cAxisCB.currentText()
-    dfPlot = self.df[[xCol, yCol, cCol]].dropna()
+    dfPlot = self.df[list({xCol, yCol, cCol})].dropna()       # set: the same column can be used several times
     if dfPlot.empty:
       return
     x = dfPlot[xCol]

@@ -175,6 +175,8 @@ class TableView(Widget):
       docType (str): The type of documents
     """
     if docType == self.docType:
+      if docType == 'x0' and not self.showAll:                             # backend always sends all projects
+        data = data[~data['show'].str.contains('F')]
       self.data = data
       if self.detailsDocID and self.detailsDocID not in data.id.values:
         self.comm.changeDetails.emit(DetailContext())

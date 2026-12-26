@@ -292,7 +292,8 @@ class Details(Widget):
       label = 'Include folder in scans' if markerPath.is_file() else 'Exclude folder from scans'
       addAction(label, self, Command.TOGGLE_SCAN, self.actionsMenu)
     addAction('Show history', self,  Command.SHOW_HISTORY, self.actionsMenu)
-    addAction('Hide item', self,     Command.HIDE_ITEM,    self.actionsMenu)
+    hidden = any(not branch['show'][-1] for branch in self.data['branch'])
+    addAction('Show item' if hidden else 'Hide item', self, Command.HIDE_ITEM, self.actionsMenu)
     addAction('Close details', self, Command.HIDE_DETAILS, self.actionsMenu)
     self.actionsMenu.addSeparator()
     addAction('Remove…', self,       Command.REMOVE,       self.actionsMenu)
@@ -386,6 +387,7 @@ class Details(Widget):
     elif commandType is Command.HIDE_ITEM:
       self.comm.uiRequestTask.emit(Task.HIDE_SHOW, {'docID': self.docID})
       self.comm.changeDetails.emit(DetailContext())
+      self.comm.reloadViews.emit()
     elif commandType is Command.REMOVE:
       message = QMessageBox(self)
       message.setWindowTitle('Remove item?')

@@ -2,9 +2,8 @@
 import base64
 import logging
 from typing import Any
-from PySide6.QtCore import (QAbstractItemModel, QEvent, QMargins, QModelIndex, QPersistentModelIndex, QPoint, QRect,
-                            QRectF, QSize, Qt, Signal, Slot)
-from PySide6.QtGui import QMouseEvent, QPainter, QPen, QPixmap, QStaticText, QTextDocument
+from PySide6.QtCore import QMargins, QModelIndex, QPersistentModelIndex, QPoint, QRect, QRectF, QSize, Qt, Slot
+from PySide6.QtGui import QPainter, QPen, QPixmap, QStaticText, QTextDocument
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QAbstractItemView, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 from ...constants import DO_NOT_RENDER
@@ -34,7 +33,6 @@ def layoutWidths(availableWidth:int) -> tuple[int, int, int]:
 
 class ProjectLeafRenderer(QStyledItemDelegate):
   """ ONE Renderer for all leafs of project tree using QPaint """
-  contextMenuRequested = Signal(QModelIndex, QPoint)
 
   def __init__(self, parent:QAbstractItemView, comm:Communicate) -> None:
     """ Initialize the ProjectLeafRenderer
@@ -145,32 +143,6 @@ class ProjectLeafRenderer(QStyledItemDelegate):
         image.render(painter,    QRectF(target))
     self.paintMenuButton(painter, option)
     return
-
-  def editorEvent(self, event:QEvent, model:QAbstractItemModel, option:QStyleOptionViewItem,
-                  index:QModelIndex | QPersistentModelIndex) -> bool:
-    """Open the item's context menu when its overflow button is clicked
-
-    Args:
-      event (QEvent): event
-      model (QAbstractItemModel): model
-      option (QStyleOptionViewItem): option
-      index (QModelIndex): index
-
-    Returns:
-      bool: True if the event was handled, False otherwise
-    """
-    if (event.type() != QEvent.Type.MouseButtonRelease or not isinstance(event, QMouseEvent)
-        or event.button() != Qt.MouseButton.LeftButton):
-      return super().editorEvent(event, model, option, index)
-    if option.widget is None:
-      return False
-    buttonRect = QRect(option.rect.right() - MENU_BUTTON_SIZE - MENU_BUTTON_MARGIN,
-                       option.rect.top() + MENU_BUTTON_MARGIN,
-                       MENU_BUTTON_SIZE, MENU_BUTTON_SIZE)
-    if not buttonRect.contains(event.position().toPoint()):
-      return super().editorEvent(event, model, option, index)
-    self.contextMenuRequested.emit(index, option.widget.mapToGlobal(event.position().toPoint()))
-    return True
 
 
   def sizeHint(self, option:QStyleOptionViewItem, index:QModelIndex | QPersistentModelIndex) -> QSize:

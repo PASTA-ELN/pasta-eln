@@ -110,7 +110,6 @@ defaultUIState: dict[str, Any] = {
   'showHiddenProjects': True,
   'showHiddenListItems': True,
   'showHiddenProjectTreeItems': True,
-  'showDetailsAll': False,
   'showProjectDetails': True,
   'dockState': '',
 }
@@ -220,7 +219,6 @@ One-letter item type shortcuts are assigned in the item type editor and can vary
 
 | Shortcut | Action |
 |---|---|
-| **F2** | Test extraction for the selected item |
 | **F4** | Download data from the eLabFTW (development mode) |
 | **F5** | Upload data to the eLabFTW |
 | **F8** | Open the item type editor |

@@ -107,6 +107,8 @@ class BackendWorker(QObject):
       projID (str): Project ID to get the view for
       showAll (bool): Whether to return all items or only the non-hidden ones"""
     if docType and self.backend is not None:
+      if docType=='x0':        # sidebar needs all projects; the list of projects hides the hidden ones itself
+        projID, showAll = '', True
       if docType=='_tags_':
         path = 'viewIdentify/viewTags'
       else:
@@ -206,7 +208,7 @@ class BackendWorker(QObject):
           self.backend.db.connection.commit()
         self.beSendDoc.emit(data['doc'])                                          # send updated doc back to GUI
         if data['docType']=='x0':
-          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
+          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0All'), 'x0')
 
       elif task is Task.EDIT_DOC      and set(data.keys())=={'doc','newProjID'}:
         doc = self.backend.db.getDoc(data['doc']['id'])
@@ -288,7 +290,7 @@ class BackendWorker(QObject):
       elif task is Task.DELETE_DOC   and  set(data.keys())=={'docID','stack'}:
         doc = self.backend.removeItem(data['docID'], data['stack'])
         if doc['type'][0]=='x0':
-          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
+          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0All'), 'x0')
 
       elif task is Task.EXPORT_ELN and set(data.keys())=={'fileName','projID','docTypes'}:
         report = exportELN(self.backend, [data['projID']], data['fileName'], data['docTypes'])

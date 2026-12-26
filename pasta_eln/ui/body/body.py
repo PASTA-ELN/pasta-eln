@@ -2,6 +2,7 @@
 Central widget: The big toplevel Widget on the righthand side of the sidebar:
 Manages the TabBar to switch between Project-Tree-View and DocType-Tables
 """
+import pandas as pd
 import qtawesome
 from PySide6.QtCore import QSize, Slot
 from PySide6.QtGui import QIcon
@@ -57,6 +58,8 @@ class Body(QWidget):
     self.comm.docTypesChanged.connect(self.paint)
     self.comm.changeProject.connect(self.onChangeProject)
     self.comm.changeTable.connect(self.onChangeTable)
+    self.comm.reloadViews.connect(self.onReloadViews)
+    self.comm.backendThread.worker.beSendTable.connect(self.onGetData)
     self.tabWidget.currentChanged.connect(self.onTabChanged)
 
 
@@ -119,6 +122,20 @@ class Body(QWidget):
     return tabIcon
 
 
+  @Slot(pd.DataFrame, str)
+  def onGetData(self, projects: pd.DataFrame, docType: str) -> None:
+    """Start again without a project if the one in Home was removed; the sidebar then opens the first one
+
+    Args:
+      projects (pd.DataFrame): all projects, incl. hidden ones
+      docType (str): document type; only 'x0' is used here
+    """
+    home = self.tabWidget.widget(0)
+    if docType == 'x0' and isinstance(home, Project) and home.projID and home.projID not in projects['id'].values:
+      self.comm.projectID = ''
+      self.comm.docTypesChanged.emit()
+
+
   @Slot(str, str)
   def onChangeProject(self, docID: str, projectID: str) -> None:
     """What happens when the currently chosen project is changed
@@ -151,6 +168,12 @@ class Body(QWidget):
         return
 
 
+  @Slot()
+  def onReloadViews(self) -> None:
+    """Reload the sidebar and the open tab"""
+    self.onTabChanged(self.tabWidget.currentIndex())
+
+
   @Slot(int)
   def onTabChanged(self, index: int) -> None:
     """What happens when tab is changed -> new table
@@ -168,7 +191,10 @@ class Body(QWidget):
     if isinstance(widget, Project):
       self.comm.changeDetails.emit(DetailContext())                                            # close details
       if widget.projID:                                       # reload: tables may have changed docs meanwhile
+        self.comm.projectID = widget.projID                        # lists of the whole project group reset it
+        self.comm.changeSidebar.emit('')
         widget.change(widget.projID, '')
     elif isinstance(widget, TableView):
       docType = widget.docType
       self.comm.changeTable.emit(docType, '', '')
+      self.comm.changeSidebar.emit('')

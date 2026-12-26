@@ -303,7 +303,7 @@ class MainWindow(QMainWindow):
       DefinitionsEditor(self.comm).exec()
     elif commandType is Command.TEST1:
       fileName = QFileDialog.getOpenFileName(self, 'Open file for extractor test', str(Path.home()), '*.*')[0]
-      if fileName is not None:
+      if fileName:
         self.comm.uiRequestTask.emit(Task.EXTRACTOR_TEST,
                                      {'fileName': fileName, 'style': 'html', 'recipe': '', 'saveFig': ''})
     elif commandType is Command.UPDATE:
@@ -365,8 +365,9 @@ class MainWindow(QMainWindow):
       MessageDialog(self, 'Database verification', json.loads(reportText),
                     style='QScrollArea { min-height: 400px; }').exec()
       return
-    elif task not in (Task.EXTRACTOR_TEST, Task.EXTRACTOR_RERUN, Task.DELETE_DOC, Task.EXPORT_ELN, Task.IMPORT_ELN,
-                      Task.SYNC_ELAB):                              # e.g. extractor tests work out of the box
+    elif task is Task.SYNC_ELAB:
+      self.comm.reloadViews.emit()
+    elif task not in (Task.EXTRACTOR_TEST, Task.EXTRACTOR_RERUN, Task.DELETE_DOC, Task.EXPORT_ELN, Task.IMPORT_ELN):
       logging.error('Unknown task in showReport: %s', task, exc_info=True)
     showMessage(self, 'Report', reportText, image=image)
 
