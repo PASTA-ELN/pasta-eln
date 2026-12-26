@@ -330,11 +330,15 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
   return 'Finished checking database'
 
 
-def createShortcut() -> None:
+def createShortcut() -> list[str]:
   """
   Create alias and shortcut icon depending on operating system
+
+  Returns:
+    list[str]: places where the shortcut was created
   """
   logging.info('Create shortcut starting')
+  places:list[str] = []
   if platform.system()=='Linux':
     content ='[Desktop Entry]\nName=PASTA-ELN\nComment=PASTA-ELN electronic lab notebook\n'
     if sys.prefix==sys.base_prefix:                                       #normal installation into user-space
@@ -354,12 +358,14 @@ def createShortcut() -> None:
         fOut.write(content)
         os.system(f'gio set {linkString} metadata::trusted true')                          #for ubuntu systems
         os.chmod(Path.home()/'Desktop'/'pastaELN.desktop', 0o775)
+      places.append('desktop')
     except Exception:
       logging.exception('Could not create desktop shortcut')
     try:
       with open(Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop','w', encoding='utf-8') as fOut:
         fOut.write(content)
         os.chmod(Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop', 0o777)
+      places.append('application menu')
     except Exception:
       logging.exception('Could not create application menu entry')
   elif platform.system()=='Windows':
@@ -382,8 +388,9 @@ def createShortcut() -> None:
     shortcut.WorkingDirectory = str(Path.home())
     shortcut.IconLocation = str(Path(__file__).parent/'Resources'/'Icons'/'favicon64.ico')
     shortcut.save()
+    places.append('desktop')
   logging.info('Create shortcut end')
-  return
+  return places
 
 ##############
 # Main method for testing and installation without GUI
@@ -416,7 +423,7 @@ def main() -> None:
   print('Add "shortcut" argument to create a desktop shortcut.')
   if len(sys.argv)>1 and 'shortcut' in sys.argv:
     print('---- Create Shortcut ----')
-    createShortcut()
+    print('created in           :', ', '.join(createShortcut()) or 'could not be created')
 
   logging.info('End PASTA Install')
   return

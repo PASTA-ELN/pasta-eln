@@ -105,9 +105,8 @@ Open **Other > Configuration** to change the following:
 
 * **Project group**: local data paths, add-on paths, common folders, and
   optional elabFTW settings.
-* **Interface**: theme, interface detail level, hidden-item behavior, window
-  sizes, logging, upload, and extractor limits. The **Advanced** detail level
-  reveals less commonly used interface and configuration options.
+* **Interface**: theme, interface detail level, window sizes, logging, upload,
+  and extractor limits. The **Advanced** detail level reveals less commonly used interface and configuration options.
 * **Author**: author and organization information used in metadata.
 * **Repository**: Zenodo and Dataverse URLs, API keys, and Dataverse selection.
 * **Add-on parameters**: settings required by installed add-ons.

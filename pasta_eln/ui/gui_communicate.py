@@ -142,12 +142,15 @@ class Communicate(QObject):
     return defaultDataHierarchyNode
 
 
-  def start(self, projectGroup:str='') -> None:
+  def start(self, projectGroup:str='') -> bool:
     """
     Start the backend thread
 
     Args:
       projectGroup (str): project group to use, if empty use the one from initialization
+
+    Returns:
+      bool: False if the user declined to upgrade an old database: nothing changed
     """
     dbPath = Path(self.configuration['projectGroups'][projectGroup or self.projectGroup]['local']['path'])/'pastaELN.db'
     allowMigration = False
@@ -162,9 +165,9 @@ class Communicate(QObject):
         if not allowMigration:
           if not self.docTypesTitles:                                    # program start: no usable database
             sys.exit(0)
-          return                                                                 # keep current project group
-    if projectGroup and projectGroup != self.projectGroup:                    # project of old group is invalid
-      self.projectGroup = projectGroup
+          return False                                                            # keep current project group
+    self.projectGroup = projectGroup or self.projectGroup
+    if dbPath.parent != self.basePath:                        # the open project is not in the new data folder
       self.projectID = ''
     if self.addOnPath and self.addOnPath in sys.path:      # drop previous folder; '' at first call is the cwd
       sys.path.remove(self.addOnPath)
@@ -176,6 +179,7 @@ class Communicate(QObject):
     sys.path.insert(0, self.addOnPath)                                                  # for frontend process
     logging.info('Project group %s: basePath %s, addOnPath %s', self.projectGroup, self.basePath, self.addOnPath)
     self.commSendConfiguration.emit(self.configuration, projectGroup or self.projectGroup, allowMigration)
+    return True
 
 
   def shutdownBackendThread(self) -> None:

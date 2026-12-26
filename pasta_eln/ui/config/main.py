@@ -1,8 +1,10 @@
 """ Entire config dialog (dialog is blocking the main-window, as opposed to create a new widget-window)"""
 import copy
+import logging
 from enum import Enum, auto
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QTabWidget, QVBoxLayout, QWidget
-from ...configuration_file import saveConfiguration
+from ...addons import updateAddOnList
+from ...configuration_file import loadConfiguration, saveConfiguration
 from ...installation_tools import hardRestart
 from ...lab_companion.config import ConfigurationLabCompanion
 from ..gui_communicate import Communicate
@@ -109,16 +111,21 @@ class Configuration(QDialog):
         return
     configuration  = copy.deepcopy(self.comm.configuration)
     restartReasons = [reason for tab in self.tabs.values() if (reason := tab.save(configuration))]
-    saveConfiguration(configuration)
+    previous = self.comm.configuration
     self.comm.configuration = configuration
+    group = self.comm.projectGroup
+    if not self.comm.start(group if group in configuration['projectGroups'] else configuration['defaultProjectGroup']):
+      self.comm.configuration = previous                              # database is not upgraded: save nothing
+      return
+    saveConfiguration(configuration)
+    for name, config in configuration['projectGroups'].items():
+      if config['addOnDir'] != previous['projectGroups'].get(name, {}).get('addOnDir'):
+        logging.info('Add-ons of project group %s: %s', name, updateAddOnList(name))
+        config['addOns'] = loadConfiguration()['projectGroups'][name]['addOns']
     self.accept()
     if restartReasons and QMessageBox.question(self, 'Restart required', '\n'.join(restartReasons)+'\nRestart now?') \
         == QMessageBox.StandardButton.Yes:
       hardRestart()
-    if self.comm.projectGroup in configuration['projectGroups']:                    # reload once for all tabs
-      self.comm.start()
-    else:
-      self.comm.start(configuration['defaultProjectGroup'])
 
 
 class Command(Enum):

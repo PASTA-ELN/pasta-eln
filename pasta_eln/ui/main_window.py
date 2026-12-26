@@ -280,9 +280,9 @@ class MainWindow(QMainWindow):
       self.comm.changeSidebar.emit('')
     # system menu
     elif commandType is Command.CHANGE_PG:
-      self.comm.configuration['defaultProjectGroup'] = payload[0]
-      saveConfiguration(self.comm.configuration)
-      self.comm.start(payload[0])
+      if self.comm.start(payload[0]):
+        self.comm.configuration['defaultProjectGroup'] = payload[0]
+        saveConfiguration(self.comm.configuration)
     elif commandType is Command.SYNC_SEND_ALL:
       self.comm.uiRequestTask.emit(Task.SYNC_ELAB, {'projGroup': self.comm.projectGroup, 'subtask': 'sA'})
     elif commandType is Command.SYNC_SEND:

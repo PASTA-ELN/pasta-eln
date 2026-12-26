@@ -122,7 +122,6 @@ defaultScanExcludePatterns = ['.*', 'trash_*', 'venv', 'env', '__pycache__', 'no
 #   within each: array of 3: description, default, all_choices
 configurationGUI: dict[str, Any] = {
   'general': {
-    'showHidden': ['Show hidden items by default', 'Yes', ['Yes','No']],
     'autosave': ['Autosave items in form', 'No', ['Yes', 'No']],
     'checkForUpdates': ['Check for updates on startup', 'Yes', ['Yes', 'No']],
     'spellcheckLanguage': ['Spellcheck language', 'English (en)',

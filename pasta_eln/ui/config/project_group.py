@@ -39,7 +39,6 @@ class ProjectGroup(ConfigurationTab):
     self.verified:dict[str,dict[str,Any]] = {         # group: last verified server; stored ones count as such
       name: copy.deepcopy(config['remote']) for name, config in self.configuration['projectGroups'].items()}
     self.elabApi: ElabFTWApi|None = None
-    self.requireHardRestart = False
 
     # GUI elements
     mainL = QVBoxLayout(self)
@@ -263,9 +262,8 @@ class ProjectGroup(ConfigurationTab):
                                     QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                                     QMessageBox.StandardButton.No)
       if button == QMessageBox.StandardButton.Yes:
-        source =Path(__file__).parent.parent.parent/'add_ons'
-        shutil.copytree(source, answer, dirs_exist_ok=True)
-        self.requireHardRestart = True                                      #because python-path has to change
+        shutil.copytree(config['addOnDir'], answer, dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'),
+                        copy_function=lambda src, dst: Path(dst).exists() or shutil.copy2(src, dst))# never overwrite
       config['addOnDir'] = answer
       config['addOns'] = {}
       self.addOnLabel.setText('Add-on folder: ' + config['addOnDir'])

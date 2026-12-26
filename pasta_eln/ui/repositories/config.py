@@ -202,7 +202,7 @@ class ConfigurationRepositories(ConfigurationTab):
       self.dvDataverse.setCurrentIndex(self.dvDataverse.findData(current))            # -1: user has to select
 
     elif command[0] is Command.HELP:
-      QDesktopServices.openUrl(QUrl('https://pasta-eln.github.io/pasta-eln/repositories.html'))
+      QDesktopServices.openUrl(QUrl('https://pasta-eln.github.io/pasta-eln/exchange.html#dataverse1'))
     else:
       logging.error('Got some button, without definition %s', command)
     return
