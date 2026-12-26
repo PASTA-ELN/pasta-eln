@@ -140,6 +140,7 @@ class CenterMainWidget(QWidget):
     self.sample = sample
     self.parameters = {} if parameters is None else parameters
     # Long Description, content gets cut-off --> need to wait for Thread and reading of file
+    self.addToWorkplanButton.setEnabled(False)                       # form still shows the previous procedure
     self.storage.requestProcedureText(self.activeProcedureID)
     # Procedure Name
     self.headerLabel.setText(self.storage.getProcedureTitle(self.activeProcedureID))
@@ -209,7 +210,7 @@ class CenterMainWidget(QWidget):
       self.parameterForm.addWidget(Label('This procedure has no parameters', 'h3'))
     for parameter in defaultParameters:
       lineEdit = QLineEdit(placeholderText=defaultParameters[parameter])     # pylint: disable=qt-local-widget
-      lineEdit.setToolTip('Default: ' + defaultParameters[parameter])
+      lineEdit.setToolTip('Default: ' + (defaultParameters[parameter] or 'none'))
       if self.activeListItem:
         # Connect Parameter Changes to WorkplanItem (For Saving edits on selected Procedure in Workplan)
         lineEdit.textChanged.connect(lambda text, param=parameter: self.activeListItem.updateParameter(text, param))
@@ -218,6 +219,7 @@ class CenterMainWidget(QWidget):
       self.parameterForm.addRow(label, lineEdit)
       if parameter in self.parameters:
         lineEdit.setText(self.parameters[parameter])
+    self.addToWorkplanButton.setEnabled(True)
 
 
   def _addSampleBoxItems(self, table: pd.DataFrame, docType: str) -> None:

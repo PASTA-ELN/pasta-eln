@@ -76,6 +76,8 @@ class Storage:
       if docType == 'workflow/procedure':
         self.procedureTable = table
         self.comm.storageUpdated.emit(projectID)
+      else:                                                 # answer to another request: wait for the next one
+        self.comm.backendThread.worker.beSendTable.connect(onGetTable, type=Qt.ConnectionType.SingleShotConnection)
 
     self.comm.backendThread.worker.beSendTable.connect(onGetTable, type=Qt.ConnectionType.SingleShotConnection)
     self.comm.uiRequestTable.emit('workflow/procedure', projectID, True)
@@ -127,7 +129,8 @@ class Storage:
       Args:
         doc (dict[str, Any]): Procedure document returned by the backend
       """
-      if procedureID != doc['id']:
+      if procedureID != doc['id']:                          # answer to another request: wait for the next one
+        self.comm.backendThread.worker.beSendDoc.connect(onGetDoc, type=Qt.ConnectionType.SingleShotConnection)
         return
       docPath = doc['branch'][0]['path']
       path = self.comm.basePath / docPath if docPath else Path()
@@ -164,8 +167,7 @@ class Storage:
       dict[str, str]: Procedure default parameter values
     """
     text = self.getProcedureText(procedureID)
-    params = re.findall(r'\|[^|]+\|[^|]+\|', text)
-    return {s.split('|')[1]: s.split('|')[2] for s in params}                    # regex guarantees both parts
+    return dict(re.findall(r'\|([^|\n]+)\|([^|\n]*)\|', text))                     # |name|default| or |name||
 
 
   def getProcedureShortDescription(self, procedureID: str) -> str:
