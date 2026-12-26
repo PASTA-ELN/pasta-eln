@@ -63,7 +63,7 @@ class TestStringMethods(unittest.TestCase):
       listStr = '\n - '.join(answers)
       print(f'Search term: {searchTerm} \n - {listStr}')
       print('Services used:', ', '.join(sorted(successServices)),'\n')
-      assert successServices=={'wikiD', 'wiki', 'TIB', 'OLS'}
+      assert successServices=={'wikiD', 'wiki', 'TIB', 'OLS'}, f'Terminology lookup failed: {tsService.errors}'
 
 
     # elabFTW API is tested in testComplicated since it requires a secret API key. Hence do not test

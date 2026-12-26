@@ -274,18 +274,19 @@ def createRequirementsFile() -> None:
   return
 
 
-def runTests() -> bool:
+def runTests() -> list[str]:
   """
   run unit-tests: can only work if all add-ons and dependencies are fulfilled
 
   Cannot be an action, since dependencies are partly private
 
   Returns:
-    bool: True if all tests passed
+    list[str]: failed tests and coverage report; empty if all succeeded
   """
   print('Start running tests')
   coverageArgs = [sys.executable, '-m', 'coverage', 'run', '--source=pasta_eln']
   firstTest = True
+  failures = []
   for folder in ['tests', 'testsGuiSpecial', 'testsComplicated']:
     print(f'Start running {folder}')
     tests = [i for i in os.listdir(folder) if i.endswith('.py') and i.startswith('test_')]
@@ -308,14 +309,15 @@ def runTests() -> bool:
         print(f"  FAILED: Python unit test {fileI}")
         print(f"    run: 'pytest -s {folder}/{fileI}' and check logFile")
         print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
-        return False
+        failures.append(f'{folder}/{fileI}')
   coverageResult = subprocess.run([sys.executable, '-m', 'coverage', 'html'], capture_output=True, check=False)
   reportPath = Path('htmlcov/index.html').resolve()
   if coverageResult.returncode != 0:
     print(f'**ERROR: HTML coverage report was not created at {reportPath}')
-    return False
-  print(f'HTML coverage report: {reportPath}')
-  return True
+    failures.append('HTML coverage report')
+  else:
+    print(f'HTML coverage report: {reportPath}')
+  return failures
 
 
 def copyAddOns() -> None:
@@ -448,13 +450,14 @@ def getArtifacts() -> None:
 
 if __name__=='__main__':
   #run tests and create default files
-  successTests = runTests()
-  if not successTests:
-    sys.exit(1)
+  failedTests = runTests()
   #create files automatically
   createContributors()
   runSourceVerification()
   createRequirementsFile()
+  if failedTests:
+    print('No release possible, FAILED:\n- '+'\n- '.join(failedTests))
+    sys.exit(1)
   versionLevel = 2 if len(sys.argv)==1 else int(sys.argv[1])
   #test if on main branch
   resultMain = subprocess.run(['git','status'], capture_output=True, check=False)

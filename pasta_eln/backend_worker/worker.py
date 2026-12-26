@@ -232,8 +232,10 @@ class BackendWorker(QObject):
         self.backend.db.cursor.execute("SELECT key, unit FROM properties WHERE id=? AND unit!=''", (doc['id'],))
         units = dict(self.backend.db.cursor.fetchall())
         for key, value in doc.items():
-          if isinstance(value, tuple) or (value and key in units):
-            doc[key] = (value[0] if isinstance(value, tuple) else value, units.get(key, ''), '', '')
+          if isinstance(value, tuple):
+            doc[key] = (value[0], units.get(key, ''), '', '')
+          elif value and key in units:
+            doc[key] = (value, units[key], '', '')
         self.backend.editData(doc)
         doc = self.backend.db.getDoc(data['doc']['id'])
         expandDocID2tupleInDict(doc, self.backend.db)
@@ -361,8 +363,8 @@ class BackendWorker(QObject):
           docProject['.repository_upload'] = f'{datetime.now().strftime("%Y-%m-%d")} {res[1]}'
           docProject['branch'] = docProject['branch'][0] | {'op':'u'}
           self.backend.db.updateDoc(docProject, data['projID'])
-          msg = 'Upload completed successfully.\nSaved upload information to the project.'
-          msg += ''.join(res0.partition('\n\n')[1:])                             # items that are not included
+          msg = 'Upload completed successfully.\nSaved upload information to the project.' + \
+                ''.join(res0.partition('\n\n')[1:])                              # items that are not included
         else:
           msg = f'Upload failed: {res[1]}'
         self.beSendTaskReport.emit(task, msg, '', '')

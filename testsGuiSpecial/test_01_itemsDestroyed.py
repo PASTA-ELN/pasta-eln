@@ -173,7 +173,7 @@ def test_exampleProject(qtbot, monkeypatch, tmp_path):
     assert (tmp_path/'CommonFiles'/'Example_SOP.md').read_text() == '# my changes'
     assert (projectPath/'data.txt').read_text() == 'my data'
     assert readDB('SELECT name, comment FROM main WHERE id=?', itemID, group='lab2') == [('simple.csv', 'mine')]
-    assert not readDB("SELECT * FROM branches WHERE stack NOT LIKE ? AND stack NOT LIKE ?", f'{projectID}%',
+    assert not readDB('SELECT * FROM branches WHERE stack NOT LIKE ? AND stack NOT LIKE ?', f'{projectID}%',
                       f'{examples[0][0]}%', group='lab2')                    # nothing left of the old example
     assert sorted(researchPath.rglob('*')) == researchFiles                         # other group is untouched
     assert readDB('SELECT * FROM main ORDER BY id') == researchItems

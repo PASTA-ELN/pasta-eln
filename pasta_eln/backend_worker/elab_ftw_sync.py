@@ -254,7 +254,7 @@ class Pasta2Elab:
       self.api.createLink(urlSuffix, elabID, 'items', self.elabProjGroupID)
       self.elabProjectGroupData = {}
       self.backend.db.cursor.execute('UPDATE main SET externalId=? WHERE id=?', (elabID, docID))
-      self.backend.db.connection.commit()               # save now: a later crash must not orphan this entry
+      self.backend.db.connection.commit()                 # save now: a later crash must not orphan this entry
       return elabID
     self.backend.db.cursor.execute('SELECT id, type, externalId FROM main')
     self.docID2elabID = {}

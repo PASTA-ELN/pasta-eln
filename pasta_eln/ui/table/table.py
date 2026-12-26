@@ -174,25 +174,26 @@ class TableView(Widget):
       data (pd.DataFrame): The table data
       docType (str): The type of documents
     """
-    if docType == self.docType:
-      if docType == 'x0' and not self.showAll:                             # backend always sends all projects
-        data = data[~data['show'].str.contains('F')]
-      self.data = data
-      if self.detailsDocID and self.detailsDocID not in data.id.values:
-        self.comm.changeDetails.emit(DetailContext())
-      # filters follow a change of the columns
-      columns = [column for column in data.columns if column not in ('id', 'show', '_tags')]
-      for filterRow in list(self.filterRows):
-        current = filterRow.column.currentText()
-        if current and current not in columns:
-          self.removeFilter(filterRow)
-          continue
-        filterRow.column.blockSignals(True)
-        filterRow.column.clear()
-        filterRow.column.addItems(columns)
-        filterRow.column.setCurrentText(current)
-        filterRow.column.blockSignals(False)
-      self.paint()
+    if docType != self.docType:
+      return
+    if docType == 'x0' and not self.showAll:                               # backend always sends all projects
+      data = data[~data['show'].str.contains('F')]
+    self.data = data
+    if self.detailsDocID and self.detailsDocID not in data.id.values:
+      self.comm.changeDetails.emit(DetailContext())
+    # filters follow a change of the columns
+    columns = [column for column in data.columns if column not in ('id', 'show', '_tags')]
+    for filterRow in list(self.filterRows):
+      current = filterRow.column.currentText()
+      if current and current not in columns:
+        self.removeFilter(filterRow)
+        continue
+      filterRow.column.blockSignals(True)
+      filterRow.column.clear()
+      filterRow.column.addItems(columns)
+      filterRow.column.setCurrentText(current)
+      filterRow.column.blockSignals(False)
+    self.paint()
 
 
   def paint(self) -> None:

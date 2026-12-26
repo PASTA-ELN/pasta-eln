@@ -27,7 +27,7 @@ Before editing, run `git status --short`; preserve unrelated changes. Do not run
 
 Never write `~/.pastaELN.json` from agent work. Run ad-hoc scripts that import `pasta_eln` with `HOME` set to a temporary directory: `saveConfiguration()` without a file name writes the home file, and `getConfiguration` (first signing key), `updateAddOnList` and `saveUIState` call it. Only code that loaded the home file may save it. If a task needs the real configuration, first copy it to `~/.pastaELN.json.bak-<date-time>` and ask. Test runs never reach the home file: `tests/conftest.py` and `testsGuiSpecial/conftest.py` set a temporary home with its own configuration, and `testsComplicated/conftest.py` sets a temporary home with a copy of the user's configuration.
 
-For coverage-guided iteration, use `python -c "import releaseVersion; raise SystemExit(0 if releaseVersion.runTests() else 1)"`. Inspect `htmlcov/index.html`, target useful uncovered regions with minimal reversible workflow steps in the appropriate numbered test, and retain changes only when coverage improves without regressions. Leave API-dependent paths to `testsComplicated/`; do not target copied third-party source or the human-only GUI entry point.
+For coverage-guided iteration, use `python -c "import releaseVersion; raise SystemExit(1 if releaseVersion.runTests() else 0)"`. Inspect `htmlcov/index.html`, target useful uncovered regions with minimal reversible workflow steps in the appropriate numbered test, and retain changes only when coverage improves without regressions. Leave API-dependent paths to `testsComplicated/`; do not target copied third-party source or the human-only GUI entry point.
 
 ## Engineering
 

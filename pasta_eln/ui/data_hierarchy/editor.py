@@ -7,8 +7,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import QAbstractItemModel, QModelIndex, Slot
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QMessageBox, QTabBar,
-                               QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QMessageBox,
+                               QStyledItemDelegate, QTabBar, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+                               QWidget)
 from ...backend_worker.sqlite import DOC_TYPE_SCHEMA, MAIN_ORDER
 from ...backend_worker.worker import Task
 from ..gui_communicate import Communicate

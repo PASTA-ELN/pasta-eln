@@ -9,6 +9,7 @@
 #  You should have received a copy of the license with this file. Please refer the license file for more information
 import asyncio
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import reduce
 from os import getcwd
@@ -55,13 +56,17 @@ class TerminologyLookupService:
       """
       service['request_params'][service['search_term_key']] = searchTerm
       retries = service.get('timeout_retries', 0)
-      for attempt in range(retries + 1):
+      serverErrorRetries = service.get('server_error_retries', 0)
+      for attempt in range(max(retries, serverErrorRetries) + 1):
         try:
           response = requests.get(service['url'], params=service['request_params'], headers=service.get('header',{}),
                                   timeout=service.get('timeout', self.sessionTimeout))
           if response.status_code == 200:
             webResult = response.json()
             return self.parseWebResult(searchTerm, webResult, service)
+          if response.status_code >= 500 and attempt < serverErrorRetries:
+            time.sleep(1)
+            continue
           self.errors.append(f"Error querying {service['name']}: {response.status_code} {response.reason}")
         except requests.Timeout as e:
           if attempt < retries:

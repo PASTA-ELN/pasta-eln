@@ -16,7 +16,7 @@ PASTA_ELN_EXTRACTOR_API = 2
 MAX_SIZE = 400                                                           # pixels of the preview's longer side
 MAX_CONTENT = 192                                                   # characters of text: PASTA-ELN stores 200
 DATABASE = Path(__file__).parent.parent/'Resources'
-BOMS = {codecs.BOM_UTF8:'utf-8-sig', codecs.BOM_UTF16_LE:'utf-16', codecs.BOM_UTF16_BE:'utf-16'}   # byte-order marks
+BOMS = {codecs.BOM_UTF8:'utf-8-sig', codecs.BOM_UTF16_LE:'utf-16', codecs.BOM_UTF16_BE:'utf-16'}# byte-order marks
 
 # only the shipped database, not the system's: the same result on every operating system
 xdg.BaseDirectory.xdg_data_home = str(DATABASE)
@@ -50,7 +50,7 @@ def bomEncoding(filePath:Path) -> str|None:
   if encoding is None:
     return None
   try:
-    codecs.getincrementaldecoder(encoding)().decode(head)                     # not final: a cut character is fine
+    codecs.getincrementaldecoder(encoding)().decode(head)                 # not final: a cut character is fine
   except UnicodeDecodeError:
     return None
   return encoding
@@ -70,7 +70,7 @@ def getType(filePath:Path) -> Mime.MIMEtype:
   if (sum(weight == best for _, weight in matches) != 1 and not isText(mimeType) and filePath.is_file()
       and Mime.get_type_by_contents(str(filePath)) != mimeType and Mime.is_text_file(str(filePath))):
     return Mime.text
-  if mimeType == Mime.octet_stream and filePath.is_file() and bomEncoding(filePath):       # e.g. UTF-16 text
+  if mimeType == Mime.octet_stream and filePath.is_file() and bomEncoding(filePath):        # e.g. UTF-16 text
     return Mime.text
   return mimeType
 
@@ -118,7 +118,7 @@ def use(filePath:Path, style:dict[str,Any], saveFigure:Any) -> dict[str,Any]:
   try:
     image: Image.Image|None = Image.open(filePath) if mimeType.media == 'image' else None
     if image is not None:
-      image.load()                       # Pillow opens lazily: e.g. WMF, EMF open, but load only on Windows
+      image.load()                         # Pillow opens lazily: e.g. WMF, EMF open, but load only on Windows
   except OSError:                                        # Pillow cannot read all images, e.g. SVG, camera raw
     image = None
   if image is not None:

@@ -106,7 +106,7 @@ def listChildren(db: ReadOnlyDB, docID: str) -> list[dict[str, str]]:
   Returns:
     list[dict[str, str]]: children with id, name, and type
   """
-  db.cursor.execute("SELECT main.id, main.name, main.type FROM branches JOIN main USING(id) "
+  db.cursor.execute('SELECT main.id, main.name, main.type FROM branches JOIN main USING(id) '
                     "WHERE branches.stack LIKE '%' || ? || '/' || branches.id ORDER BY branches.child", (docID,))
   return [{'id': i[0], 'name': i[1], 'type': i[2]} for i in db.cursor.fetchall()]
 

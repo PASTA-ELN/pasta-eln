@@ -481,8 +481,8 @@ class Form(QDialog):
             if ',' in dataHierarchyItem[0]['list']:                             #dataHierarchy-defined choices
               choices = [choice.strip() for choice in dataHierarchyItem[0]['list'].split(',')]
               if value not in choices:                             # userData is saved, if nothing is selected
-                getattr(self, elementName).addItem('- no change -' if self.groupEdit else '- please select -' if not value
-                                                   else f'- please select (was: {value}) -', userData=value)
+                getattr(self, elementName).addItem('- no change -' if self.groupEdit else f'- please select (was: {value}) -' if value
+                                                   else '- please select -', userData=value)
               getattr(self, elementName).addItems(choices)
               getattr(self, elementName).setCurrentText(value)
             else:                                                                        #choice among docType

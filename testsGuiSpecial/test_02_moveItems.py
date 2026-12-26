@@ -95,7 +95,7 @@ def test_dragDrop(qtbot, comm):
   assert (base/f'{root}/002_DataFiles/simple.csv').read_text() == original
 
   # 7: second folder above the first with the same name
-  first, second = [after[f'{root}/000_ThisIsAnExampleTask/00{i}_Data'][0] for i in range(2)]
+  first, second = (after[f'{root}/000_ThisIsAnExampleTask/00{i}_Data'][0] for i in range(2))
   drop(second, taskID, 0)
   after = branches()
   places = {value[0]:(path, value[2]) for path, value in after.items() if value[0] in (first, second)}

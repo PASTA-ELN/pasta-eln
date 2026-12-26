@@ -302,8 +302,7 @@ class MainWindow(QMainWindow):
     elif commandType is Command.DEFINITIONS:
       DefinitionsEditor(self.comm).exec()
     elif commandType is Command.TEST1:
-      fileName = QFileDialog.getOpenFileName(self, 'Open file for extractor test', str(Path.home()), '*.*')[0]
-      if fileName:
+      if fileName := QFileDialog.getOpenFileName(self, 'Open file for extractor test', str(Path.home()), '*.*')[0]:
         self.comm.uiRequestTask.emit(Task.EXTRACTOR_TEST,
                                      {'fileName': fileName, 'style': 'html', 'recipe': '', 'saveFig': ''})
     elif commandType is Command.UPDATE:
