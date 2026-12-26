@@ -208,7 +208,7 @@ class DataverseClient(RepositoryClient):
     fields = [{'typeName': 'title', 'value': metadata['title'], 'typeClass': 'primitive'},
               {'typeName': 'author', 'value': [{'authorName': {'value': f"{author['last']}, {author['first']}"},
                 'authorIdentifier': {'value': author['orcid']},
-                'authorAffiliation': {'value': author['organizations'][0]['organization']}}], 'typeClass': 'compound'},
+                'authorAffiliation': {'value': next((i['organization'] for i in author['organizations']), '')}}], 'typeClass': 'compound'},
               {'typeName': 'datasetContact', 'value': [{'datasetContactEmail': {'value': author['email']},
                 'datasetContactName': {'value': f"{author['last']}, {author['first']}"}}], 'typeClass': 'compound'},
               {'typeName': 'keywords', 'value': metadata['keywords'], 'typeClass': 'primitive'},

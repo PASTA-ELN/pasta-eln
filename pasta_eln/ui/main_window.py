@@ -19,6 +19,7 @@ from pasta_eln.constants import aboutMessage, shortcuts
 from pasta_eln.installation_tools import hardRestart
 from pasta_eln.ui.body.body import Body
 from pasta_eln.ui.config.main import Configuration
+from pasta_eln.ui.config.setup import ConfigurationSetup
 from pasta_eln.ui.data_hierarchy.doc_types_eln import importDocTypes
 from pasta_eln.ui.data_hierarchy.editor import SchemeEditor
 from pasta_eln.ui.definitions.editor import Editor as DefinitionsEditor
@@ -51,8 +52,7 @@ class MainWindow(QMainWindow):
       self.comm.palette.setTheme()
       self.comm.docTypesChanged.connect(self.paint)
     else:
-      configWindow = Configuration(self.comm, 'setup')
-      configWindow.exec()
+      ConfigurationSetup(self.comm).exec()
       self.setCentralWidget(QLabel('Error: No configuration is available.'))
       return
     self.comm.formDoc.connect(self.formDoc)
@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
     action('&Configuration',            self, Command.CONFIG, helpMenu, keySequence='Ctrl+0')
     developerMenu = helpMenu.addMenu('&Developer tools')
     action('Verify database',           self, Command.CHECK_DB, developerMenu, keySequence='Ctrl+?')
+    action('Setup',                     self, Command.SETUP, developerMenu)
     action('Restart application',       self, Command.RESTART, developerMenu, keySequence='F9')
     action('Capture window screenshot', self, Command.SCREENSHOT, developerMenu, keySequence='F12')
     # F12 must remain available while a modal dialog (for example Form) is open
@@ -325,6 +326,8 @@ class MainWindow(QMainWindow):
       showMessage(self, 'Keyboard shortcuts', shortcuts, 'Information')
     elif commandType is Command.ABOUT:
       showMessage(self, 'About', f'{aboutMessage}Environment: {sys.prefix}\n', 'Information')
+    elif commandType is Command.SETUP:
+      ConfigurationSetup(self.comm).exec()
     elif commandType is Command.RESTART:
       hardRestart()
     elif commandType is Command.SCREENSHOT:
@@ -392,3 +395,4 @@ class Command(Enum):
   SYNC_GET_ALL   = 23
   DELETE_PROJECT = 24
   ADD_FILES      = 25
+  SETUP          = 26

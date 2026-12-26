@@ -1,38 +1,37 @@
-""" Widget: setup tab inside the configuration dialog window """
+""" Dialog: installation repair, shortcut creation, and example data """
 import logging
-from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from typing import Any
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QVBoxLayout
 from ...constants import exampleDataString, setupText
 from ...installation_tools import configuration, createShortcut, exampleData, hardRestart
 from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button, ButtonStyle
 
 
-class ConfigurationSetup(QWidget):
+class ConfigurationSetup(QDialog):
   """
   Main class
   """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): Shared communication object
-      callbackFinished (function): callback function to call upon end
     """
     super().__init__()
     self.comm = comm
+
+    self.setWindowTitle('Setup')
 
     #GUI elements
     self.mainL = QVBoxLayout()
     self.setMinimumWidth(400)
     self.setMinimumHeight(500)
     self.setLayout(self.mainL)
-    self.callbackFinished = callbackFinished
 
     self.mainText = setupText                                                                      # make copy
     self.text = QLabel()
@@ -121,7 +120,6 @@ class ConfigurationSetup(QWidget):
       logging.info('Setup analyse end')
     elif command[0] is Command.FINISHED:        # What do do when setup is finished: success or unsuccessfully
       hardRestart()
-      # self.callbackFinished()
     return
 
 

@@ -1,13 +1,19 @@
 """ Entire config dialog (dialog is blocking the main-window, as opposed to create a new widget-window)"""
-from PySide6.QtWidgets import QDialog, QTabWidget, QVBoxLayout, QWidget
+import copy
+from enum import Enum, auto
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QTabWidget, QVBoxLayout, QWidget
+from ...configuration_file import saveConfiguration
+from ...installation_tools import hardRestart
 from ...lab_companion.config import ConfigurationLabCompanion
 from ..gui_communicate import Communicate
+from ..gui_style import SPACE, Button, ButtonStyle, shortcut
+from ..message_dialog import showMessage
 from ..repositories.config import ConfigurationRepositories
 from .add_on_parameter import ConfigurationAddOnParameter
 from .authors import ConfigurationAuthors
 from .gui import ConfigurationGUI
 from .project_group import ProjectGroup
-from .setup import ConfigurationSetup
+from .tab import ConfigurationTab
 
 # Loading times of tabs: min - max of 3 runs
 # Tab 'Project group' loaded in 0.022 - 0.023 seconds
@@ -15,19 +21,16 @@ from .setup import ConfigurationSetup
 # Tab 'Author'        loaded in 0.014 seconds
 # Tab 'Repository'    loaded in 0.013 seconds
 # Tab 'Add-on parameters' loaded in 0.672 - 0.672 seconds
-# Tab 'Setup'         loaded in 0.002 seconds
 
 
 class Configuration(QDialog):
   """ Main class of entire config dialog """
-  def __init__(self, comm:Communicate, startTab:str=''):
+  def __init__(self, comm:Communicate):
     """
     Initialization
-    - if sidebar.py notices no database, it will call this dialog with 'setup' as only tab
 
     Args:
       comm (Communicate): shared communication object
-      startTab (str): configuration tab to show initially
     """
     super().__init__()
     self.comm = comm
@@ -38,16 +41,15 @@ class Configuration(QDialog):
     mainL = QVBoxLayout(self)
     self.tabW = QTabWidget(self)
     mainL.addWidget(self.tabW)
-    self.tabs:dict[str,QWidget] = {}                                        # to hold the actual tab instances
+    self.tabs:dict[str,ConfigurationTab] = {}                               # to hold the actual tab instances
     self.placeholders = {}                                                       # to hold placeholder widgets
-    self.tabClasses = {
+    self.tabClasses:dict[str,type[ConfigurationTab]] = {
       'Project group': ProjectGroup,
       'Interface': ConfigurationGUI,
       'Author': ConfigurationAuthors,
       'Repository': ConfigurationRepositories,
       'Lab companion': ConfigurationLabCompanion,
-      'Add-on parameters': ConfigurationAddOnParameter,
-      'Setup': ConfigurationSetup
+      'Add-on parameters': ConfigurationAddOnParameter
     }
     if 'develop' not in self.comm.configuration:                                 # lab companion: hidden topic
       del self.tabClasses['Lab companion']
@@ -56,13 +58,15 @@ class Configuration(QDialog):
       self.placeholders[name] = placeholder
       self.tabW.addTab(placeholder, name)
 
-    if startTab=='setup':
-      self.tabW.setCurrentIndex(self.tabW.indexOf(self.placeholders['Setup']))
-      for tabName in self.tabClasses:
-        if tabName != 'Setup':
-          self.tabW.setTabEnabled(self.tabW.indexOf(self.placeholders[tabName]), False)
-    else:
-      self.tabW.setCurrentIndex(0)
+    footerL = QHBoxLayout()
+    footerL.setContentsMargins(0, SPACE.S, 0, 0)
+    footerL.setSpacing(SPACE.M)
+    mainL.addLayout(footerL)
+    footerL.addStretch(1)
+    self.cancelBtn = Button('Cancel', self, Command.CANCEL, footerL, tooltip='Discard all changes')
+    self.saveBtn   = Button('Save', self, Command.SAVE, footerL, tooltip='Save the changes of all tabs',
+                            style=ButtonStyle.HIGHLIGHTED)
+    self.saveShortcut = shortcut('Ctrl+Return', self, lambda: self.execute(Command.SAVE))
     self.tabW.currentChanged.connect(self.loadTab)                                  # connect after tabs exist
     self.loadTab(self.tabW.currentIndex())
 
@@ -78,7 +82,7 @@ class Configuration(QDialog):
     if tabName not in self.tabs and tabName in self.tabClasses:
       # Create the actual tab content
       tabClass = self.tabClasses[tabName]
-      self.tabs[tabName] = tabClass(self.comm, self.closeWidget)
+      self.tabs[tabName] = tabClass(self.comm)
       placeholder = self.placeholders[tabName]
       placeholderL = placeholder.layout()
       if placeholderL is not None:
@@ -88,14 +92,36 @@ class Configuration(QDialog):
       layout.addWidget(self.tabs[tabName])                                 # Add the actual tab content widget
 
 
-  def closeWidget(self, restart:bool=True) -> None:
+  def execute(self, command:'Command') -> None:
     """
-    callback function to close widget, without restarting the entire app
+    Save the entries of all opened tabs, or none of them
 
     Args:
-      restart (bool): if true, initialize
+      command (Command): command emitted by the associated control
     """
-    self.close()
-    if restart:
+    if command is Command.CANCEL:
+      self.reject()
+      return
+    for name, tab in self.tabs.items():
+      if message := tab.check():
+        self.tabW.setCurrentWidget(self.placeholders[name])
+        showMessage(self, 'Configuration error', message)
+        return
+    configuration  = copy.deepcopy(self.comm.configuration)
+    restartReasons = [reason for tab in self.tabs.values() if (reason := tab.save(configuration))]
+    saveConfiguration(configuration)
+    self.comm.configuration = configuration
+    self.accept()
+    if restartReasons and QMessageBox.question(self, 'Restart required', '\n'.join(restartReasons)+'\nRestart now?') \
+        == QMessageBox.StandardButton.Yes:
+      hardRestart()
+    if self.comm.projectGroup in configuration['projectGroups']:                    # reload once for all tabs
       self.comm.start()
-    return
+    else:
+      self.comm.start(configuration['defaultProjectGroup'])
+
+
+class Command(Enum):
+  """ Commands used in this file """
+  SAVE   = auto()
+  CANCEL = auto()

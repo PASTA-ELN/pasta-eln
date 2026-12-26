@@ -111,7 +111,13 @@ Open **Other > Configuration** to change the following:
 * **Author**: author and organization information used in metadata.
 * **Repository**: Zenodo and Dataverse URLs, API keys, and Dataverse selection.
 * **Add-on parameters**: settings required by installed add-ons.
-* **Setup**: installation repair, shortcut creation, and example data.
+
+**Save** stores the changes of all tabs, **Cancel** discards them. Entries with a
+**Verify** button can only be saved after they were verified successfully. To
+remove a server, empty its address and API key.
+
+**Other > Developer tools > Setup** offers installation repair, shortcut creation,
+and example data.
 
 The **Item type editor** and **Definitions editor** are intended for users who
 maintain a project group's data structure. Changes to these settings affect

@@ -147,16 +147,21 @@ class UploadGUI(QDialog):
       assert len(command) == 2
       # collect docTypes and create ELN
       docTypes = [i.text() for i in self.allCheckboxes if i.isChecked() and ', ' not in i.text()]
+      try:
+        additional = json.loads(self.leAdditional.text())
+      except json.JSONDecodeError as e:
+        showMessage(self, 'Upload error', f'"Additional" has to be valid JSON, e.g. {{}}: {e}')
+        return
       # collect metadata and save parts of it
       metadata = {'title': self.leTitle.text(),
                   'description': self.leDescription.text(),
                   'keywords': [i.strip() for i in self.leKeywords.text().split(',') if i.strip()],
                   'category': self.leCategory.text(),
-                  'additional': json.loads(self.leAdditional.text()),
+                  'additional': additional,
                   'author': self.comm.configuration['authors'][0]}
       repositories = self.comm.configuration.setdefault('repositories', {})
       repositories['category'] = self.leCategory.text()
-      repositories['additional'] = json.loads(self.leAdditional.text())
+      repositories['additional'] = additional
       saveConfiguration(self.comm.configuration)
       self.comm.uiRequestTask.emit(Task.SEND_REPOSITORY, {'projID': self.comm.projectID, 'docTypes': docTypes,
                 'uploadZenodo':command[1], 'repositories': repositories, 'metadata': metadata})

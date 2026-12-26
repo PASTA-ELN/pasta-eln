@@ -5,13 +5,12 @@ import json
 import time
 from collections.abc import Callable
 from enum import Enum
+from typing import Any
 import qtawesome as qta
 from PySide6.QtCore import Qt, Slot
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QDialogButtonBox, QGridLayout,
-                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QSpinBox, QToolButton,
-                               QVBoxLayout)
-from ..configuration_file import saveConfiguration
-from ..installation_tools import hardRestart
+from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QSpinBox, QToolButton, QVBoxLayout)
+from ..ui.config.tab import ConfigurationTab
 from ..ui.gui_communicate import Communicate
 from ..ui.gui_style import Button, ButtonStyle, Label
 from ..ui.wait_dialog import Worker
@@ -43,19 +42,16 @@ class Command(Enum):
   MEASURE     = 4
 
 
-class ConfigurationLabCompanion(QDialog):
+class ConfigurationLabCompanion(ConfigurationTab):
   """Configuration tab of the lab companion: LLM profiles, of which one is active"""
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[bool],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): shared communication object
-      callbackFinished (Callable[[bool], None]): callback invoked when the dialog closes
     """
-    super().__init__()
-    self.comm = comm
-    self.callbackFinished = callbackFinished
+    super().__init__(comm)
     llm = self.comm.configuration.get('llm', {})
     self.profiles: dict[str, dict[str, str]] = copy.deepcopy(llm.get('profiles', {}))
     self.profileName = ''                                                        # profile shown in the fields
@@ -121,8 +117,6 @@ class ConfigurationLabCompanion(QDialog):
     gridL.addWidget(QLabel('Context'), 7, 0)
     gridL.addWidget(self.contextLE, 7, 1, 1, 3)
     mainL.addStretch(1)
-    buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-    mainL.addWidget(buttonBox)
 
     # Signals
     self.profileCB.currentIndexChanged.connect(self.onProfileChanged)
@@ -137,7 +131,6 @@ class ConfigurationLabCompanion(QDialog):
       self.keyLE.setEchoMode(QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password)
       self.keyToggle.setIcon(qta.icon('fa5s.eye' if checked else 'fa5s.eye-slash'))
     self.keyToggle.toggled.connect(_toggleKey)
-    buttonBox.clicked.connect(self.closeDialog)
 
     # Immediate code
     self.profileCB.setCurrentIndex(max(self.profileCB.findData(llm.get('active', '')), 0))
@@ -280,24 +273,20 @@ class ConfigurationLabCompanion(QDialog):
       self.modelCB.setItemText(index, f'{name} · {result} s')
 
 
-  def closeDialog(self, btn: QAbstractButton) -> None:
-    """Save the profiles to the configuration file and close
+  def save(self, configuration:dict[str,Any]) -> str:
+    """
+    Store the entries
 
     Args:
-      btn (QAbstractButton): button that closed the dialog
+      configuration (dict): configuration to change
+
+    Returns:
+      str: reason for a restart; empty if none is required
     """
-    if btn.text().endswith('Cancel'):
-      self.reject()
-      self.callbackFinished(False)
-      return
     self.onProfileChanged()                                            # store the fields of the shown profile
-    oldActive = self.comm.configuration.get('llm', {}).get('active', '')
-    self.comm.configuration['llm'] = {'active': self.profileName, 'profiles': self.profiles,
-                                  'durations': self.durations, 'maxRounds': self.maxRoundsSB.value(),
-                                  'context': self.contextLE.text().strip()}
-    saveConfiguration(self.comm.configuration)
-    if bool(oldActive) != bool(self.profileName) and QMessageBox.question(self, 'Restart required',
-       'The lab companion is shown or removed after a restart. Restart now?') == QMessageBox.StandardButton.Yes:
-      hardRestart()
-    self.accept()
-    self.callbackFinished(True)
+    oldActive = configuration.get('llm', {}).get('active', '')
+    configuration['llm'] = {'active': self.profileName, 'profiles': self.profiles, 'durations': self.durations,
+                            'maxRounds': self.maxRoundsSB.value(), 'context': self.contextLE.text().strip()}
+    if bool(oldActive) != bool(self.profileName):
+      return 'The lab companion is shown or removed after a restart.'
+    return ''

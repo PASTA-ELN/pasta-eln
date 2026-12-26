@@ -1,9 +1,9 @@
-""" Table Header dialog: change which columns are shown and in which order """
+""" Config tab on project groups: folders and eLabFTW server """
 import copy
 import json
 import logging
+import re
 import shutil
-from collections.abc import Callable
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -11,37 +11,34 @@ from typing import Any
 import qrcode
 import requests
 from PIL.ImageQt import ImageQt
-from PySide6.QtGui import QPixmap, QRegularExpressionValidator, Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtGui import QPixmap, Qt
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QMessageBox, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout, QWidget)
 from ...backend_worker.elab_ftw_api import ElabFTWApi
 from ...backend_worker.elab_ftw_sync import ELAB_STATE_ARCHIVED, PROJECT_GROUP_NOTICE, parseDataHierarchy
 from ...backend_worker.sqlite import DOC_TYPE_SCHEMA, DOC_TYPES
-from ...configuration_file import saveConfiguration
 from ..gui_communicate import Communicate
-from ..gui_style import SPACE, Button, ButtonStyle, Label
+from ..gui_style import SPACE, Button, Label
 from ..message_dialog import showMessage
+from .tab import ConfigurationTab
+
+HIDDEN_KEY = '--- API key hidden ---'
 
 
-class ProjectGroup(QDialog):
-  """ Table Header dialog: change which columns are shown and in which order """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[bool],None]):
+class ProjectGroup(ConfigurationTab):
+  """ Config tab on project groups: folders and eLabFTW server """
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): shared communication object
-      callbackFinished (Callable[[bool], None]): callback invoked when the operation finishes
     """
-    super().__init__()
-    self.comm    = comm
-    self.projectGroupTested = False
-    self.callbackFinished = callbackFinished
+    super().__init__(comm)
     self.configuration = copy.deepcopy(self.comm.configuration)
-    self.emptyConfig:dict[str,Any] = {'local':{'path':''}, 'remote':{},
-                                      'addOnDir':''}
+    self.verified:dict[str,dict[str,Any]] = {         # group: last verified server; stored ones count as such
+      name: copy.deepcopy(config['remote']) for name, config in self.configuration['projectGroups'].items()}
     self.elabApi: ElabFTWApi|None = None
-    self.serverPG: set[tuple[str,Any,Any,Any]] = set()
     self.requireHardRestart = False
 
     # GUI elements
@@ -62,10 +59,6 @@ class ProjectGroup(QDialog):
     self.selectGroup.addItems(self.configuration['projectGroups'].keys())
     self.selectGroup.currentTextChanged.connect(self.changeProjectGroup)
     self.formL.addWidget(self.selectGroup, 0, 0)
-    self.groupTextField = QLineEdit()
-    self.groupTextField.setValidator(QRegularExpressionValidator('\\w{3,}'))
-    self.comboboxActive = True
-
     self.newButton = Button('', self, [Command.NEW], icon='ri.add-line', tooltip='New project group', flat=True)
     self.formL.addWidget(self.newButton, 0, 2)
     self.delButton = Button('', self, [Command.DEL], icon='ri.delete-bin-line', tooltip='Remove project group', flat=True)
@@ -90,6 +83,7 @@ class ProjectGroup(QDialog):
     self.formL.addWidget(QLabel('\tServer address:'),      5, 0)
     self.serverLabel = QLineEdit('server')
     self.serverLabel.setPlaceholderText('Enter server address')
+    self.serverLabel.textChanged.connect(self.changeServer)
     self.formL.addWidget(self.serverLabel,                 5, 1)
     self.row3Button = Button('Verify', self, [Command.TEST_SERVER], tooltip='Verify server')
     self.formL.addWidget(self.row3Button,                  5, 3)
@@ -98,6 +92,7 @@ class ProjectGroup(QDialog):
     self.apiKeyLabel = QTextEdit()
     self.apiKeyLabel.setPlaceholderText('Enter API key')
     self.apiKeyLabel.setFixedHeight(48)
+    self.apiKeyLabel.textChanged.connect(self.changeServer)
     # self.apiKeyLabel.setValidator(QRegularExpressionValidator(r"\d+-[0-9a-f]{85}"))
     self.formL.addWidget(self.apiKeyLabel,                 6, 1)
     self.row4Button1 = Button('', self, [Command.TEST_API_HELP], icon='ri.question-line', tooltip='Help on obtaining API key', flat=True)
@@ -107,6 +102,8 @@ class ProjectGroup(QDialog):
 
     self.formL.addWidget(QLabel('\tStorage block:'),       7, 0)
     self.serverProjectGroupLabel = QComboBox()
+    self.serverProjectGroupLabel.setPlaceholderText('- please select -')
+    self.serverProjectGroupLabel.activated.connect(self.changeStorageBlock)
     self.formL.addWidget(self.serverProjectGroupLabel,     7, 1)
     self.row5Button1 = Button('', self, [Command.LOAD_HIERARCHY], icon='ri.download-line',
                               tooltip='Load data hierarchy from storage block', flat=True)
@@ -120,6 +117,7 @@ class ProjectGroup(QDialog):
     self.formL.addWidget(QLabel('Folder for common files:'),9, 0)
     self.commonFolder = QLineEdit('commonFiles')
     self.commonFolder.setPlaceholderText('Enter folder for common files in project group. Leave empty to disable.')
+    self.commonFolder.textEdited.connect(self.changeCommonFolder)
     self.formL.addWidget(self.commonFolder,                9, 1)
     self.row4Button = Button('Create', self, [Command.CREATE_FOLDER], tooltip='Create folder')
     self.formL.addWidget(self.row4Button,                  9, 3)
@@ -130,18 +128,14 @@ class ProjectGroup(QDialog):
     qrL.setContentsMargins(0, SPACE.M, SPACE.M, 0)
     qrL.setSpacing(SPACE.M)
     contentL.addWidget(qrW)
-    self.qrButton = Button('Create QR code', self, [Command.CREATE_QRCODE], style=ButtonStyle.HIGHLIGHTED)
+    self.qrButton = Button('Create QR code', self, [Command.CREATE_QRCODE])
     qrL.addWidget(self.qrButton)
     self.image = QLabel()
     self.image.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
     qrL.addWidget(self.image)
     qrL.addStretch()
 
-    #final button box
     mainL.addStretch(1)
-    buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-    buttonBox.clicked.connect(self.closeDialog)
-    mainL.addWidget(buttonBox)
 
     #initialize
     if hasattr(self.comm, 'projectGroup'):
@@ -150,47 +144,71 @@ class ProjectGroup(QDialog):
     self.setStyleSheet(f"QLineEdit, QComboBox {{ {self.comm.palette.get('secondaryText', 'color')} }}")
 
 
-  def closeDialog(self, btn: Button) -> None:
+  def check(self) -> str:
     """
-    cancel or save entered data
+    Check all project groups, and select the one with a problem
+
+    Returns:
+      str: message to the user, if the entries cannot be saved; else empty
+    """
+    for name, config in self.configuration['projectGroups'].items():
+      message = ''
+      if not config['local']['path']:
+        message = f'The data folder of project group "{name}" is not set.'
+      elif config['remote'] and config['remote'] != self.verified.get(name):
+        message = f'The eLabFTW server of project group "{name}" was changed. Verify the server address, API key and ' \
+                  'storage block. To remove the server, empty the server address and API key.'
+      if message:
+        self.selectGroup.setCurrentText(name)
+        return message
+    return ''
+
+
+  def save(self, configuration:dict[str,Any]) -> str:
+    """
+    Store the entries
 
     Args:
-      btn (QButton): save or cancel button
-    """
-    if btn.text().endswith('Cancel'):
-      self.reject()
-      self.callbackFinished(False)
-    elif 'Save' in btn.text() and not self.selectGroup.isHidden():
-      if not self.comboboxActive:
-        showMessage(self, 'Configuration error', 'Fill out the data and add-on folders first.')
-        return
-      # all information (excl. storage block) is already in self.configuration saved
-      key      = self.selectGroup.currentText()
-      config   = self.configuration['projectGroups'][key]
-      if config['remote'].get('url','') and config['remote'].get('key','') and not self.projectGroupTested:
-        showMessage(self, 'Configuration error', 'Select and test the storage block successfully first.')
-        return
-      if not config['local']['path']:
-        showMessage(self, 'Configuration error', 'The data folder is not set.')
-        return
-      if not config['addOnDir']:
-        config['addOnDir'] = Path(__file__).parent.parent/'add_ons'                               #set default
-      # success
-      choices = [i for i in self.serverPG if i[0]==self.serverProjectGroupLabel.currentText()]
-      if choices and len(choices[0])==4:
-        config['remote']['config'] = {'title':choices[0][0],
-                                      'id':choices[0][1],
-                                      'canRead':choices[0][2],
-                                      'canWrite':choices[0][3]}
-      defaultProjectGroup = self.configuration['defaultProjectGroup']
-      if defaultProjectGroup not in self.configuration['projectGroups']:
-        self.configuration['defaultProjectGroup'] = list(self.configuration['projectGroups'].keys())[0]
+      configuration (dict): configuration to change
 
-      saveConfiguration(self.configuration)
-      self.comm.configuration = copy.deepcopy(self.configuration)
-      self.comm.start(self.configuration['defaultProjectGroup'])
-      self.callbackFinished(True)
-    return
+    Returns:
+      str: reason for a restart; empty if none is required
+    """
+    configuration['projectGroups'] = self.configuration['projectGroups']
+    if configuration['defaultProjectGroup'] not in configuration['projectGroups']:
+      configuration['defaultProjectGroup'] = list(configuration['projectGroups'])[0]
+    return ''
+
+
+  def changeServer(self) -> None:
+    """ Store server address and API key: they have to be verified again """
+    config = self.configuration['projectGroups'][self.selectGroup.currentText()]
+    config['remote']['url'] = self.serverLabel.text().strip()
+    if (apiKey := self.apiKeyLabel.toPlainText().strip()) != HIDDEN_KEY:
+      config['remote']['key'] = apiKey
+    if not config['remote']['url'] and not config['remote'].get('key'):                        # remove server
+      config['remote'] = {}
+      self.serverProjectGroupLabel.clear()
+    self.elabApi = None
+    for button in (self.row3Button, self.row4Button2, self.row5Button2):
+      button.setTestResult(None)
+
+
+  def changeStorageBlock(self) -> None:
+    """ Store the storage block that the user selected: it has to be verified again """
+    config = self.configuration['projectGroups'][self.selectGroup.currentText()]
+    config['remote']['config'] = self.serverProjectGroupLabel.currentData()
+    self.row5Button2.setTestResult(None)
+
+
+  def changeCommonFolder(self, folder:str) -> None:
+    """
+    Store the folder for common files
+
+    Args:
+      folder (str): name of the folder
+    """
+    self.configuration['projectGroups'][self.selectGroup.currentText()]['commonFolder'] = folder.strip()
 
 
   def execute(self, command:list[Any]) -> None:
@@ -200,19 +218,22 @@ class ProjectGroup(QDialog):
     Args:
       command (list): list of commands
     """
-    if not self.comboboxActive:                            #first button press after entering a new group name
-      newKey = self.groupTextField.text()
-      self.selectGroup.addItem(newKey)
-      self.selectGroup.setCurrentText(newKey)
-      self.configuration['projectGroups'][newKey] = copy.deepcopy(self.emptyConfig)
-      self.formL.removeWidget(self.groupTextField)
-      self.formL.addWidget(self.selectGroup, 0,0)
-      self.groupTextField.hide()
-      self.comboboxActive = True
     key = self.selectGroup.currentText()
-    if not key:
-      return
     config = self.configuration['projectGroups'][key]
+
+    if command[0] in (Command.TEST_SERVER, Command.TEST_APIKEY):
+      url = self.serverLabel.text().strip()
+      if not url or (command[0] is Command.TEST_APIKEY and not config['remote'].get('key')):
+        showMessage(self, 'Configuration error', 'Enter the server address and API key first.')
+        return
+      if not url.endswith('/'):
+        url += '/'
+      if not url.endswith('api/v2/'):
+        url += 'api/v2/'
+      if not url.startswith('http'):
+        url = f'https://{url}'
+      if url != self.serverLabel.text():
+        self.serverLabel.setText(url)
 
     #cases
     if command[0] is Command.CHANGE_DIR:
@@ -251,26 +272,18 @@ class ProjectGroup(QDialog):
 
     elif command[0] is Command.TEST_SERVER:
       headers = {'Content-type': 'application/json', 'Accept': 'text/plain'}
-      url     = self.serverLabel.text().strip()
-      if not url:
-        return
-      if not url.endswith('/'):
-        url += '/'
-      if not url.endswith('api/v2/'):
-        url += 'api/v2/'
-      if not url.startswith('http'):
-        url = f'https://{url}'
-      config['remote']['url'] = url
-      self.serverLabel.setText(url)
       try:
-        requests.get(f'{url}info', headers=headers, verify=True, timeout=15)
+        res = requests.get(f'{url}info', headers=headers, verify=True, timeout=15)
+        if res.status_code not in (200, 401):                              # 401: eLabFTW asks for the API key
+          raise ValueError(f'Status {res.status_code}')
+        res.json()
         self.row3Button.setTestResult(True)
-      except Exception:
+      except Exception as e:
         self.row3Button.setTestResult(False)
-        showMessage(self, 'Configuration error', 'Wrong server address')
+        showMessage(self, 'Configuration error', f'No eLabFTW server found at {url}: {e}')
 
     elif command[0] is Command.TEST_API_HELP:
-      link = f'Go to: {config["remote"]["url"][:-7]}ucp.php?tab=4\n\n' if config['remote'].get('url','') else ''
+      link = f'Go to: {config["remote"]["url"].removesuffix("api/v2/")}ucp.php?tab=4\n\n' if config['remote'].get('url','') else ''
       showMessage(self, 'Help', f'### How to obtain an API key to access the server:\n\n{link}'
                   'On the eLabFTW server:\n\nClick on the User Symbol in the top right\n\nGo to "Settings"\n\n'
                   'Open the tab "API keys"\n\nCreate a new API key:\n\n  a) Specify a name, like "pasta_eln"\n\n  b) '
@@ -278,61 +291,66 @@ class ProjectGroup(QDialog):
                   'key into the text box on the right-hand side')
 
     elif command[0] is Command.TEST_APIKEY:
-      if self.apiKeyLabel.toPlainText()!='--- API key hidden ---':
-        config['remote']['key'] = self.apiKeyLabel.toPlainText().strip()
       headers = {'Content-type': 'application/json', 'Accept': 'text/plain', 'Authorization':config['remote']['key']}
-      url = config['remote']['url']
       try:
         res = requests.get(f'{url}info', headers=headers, verify=True, timeout=15)
-        if res.status_code==200:
-          elabVersion = int(res.json().get('elabftw_version','0.0.0').split('.')[0])
-          if elabVersion<5:
-            showMessage(self, 'Configuration error', 'Old eLabFTW server installation')
-          # success
-          self.row4Button2.setTestResult(True)
-          self.elabApi   = ElabFTWApi(url, config['remote']['key'])
-          response = self.elabApi.readEntry('items?q=category%3AProjectGroup&state=1,2&scope=3&limit=9999')
-          if not response:
-            showMessage(self, 'Configuration error', 'Please ask your database admin to add your project group or groups.')
-          self.serverPG = {(i['title'],i['id'],i['canread'],i['canwrite']) for i in response}
-          self.serverProjectGroupLabel.clear()
-          self.serverProjectGroupLabel.addItems([i[0] for i in self.serverPG])
-          self.projectGroupTested = False
-        else:
-          self.row4Button2.setTestResult(False)
-          showMessage(self, 'Configuration error', 'Wrong API key')
-      except Exception:
+        if res.status_code!=200:
+          raise ValueError(f'Wrong API key. Status {res.status_code}')
+        if int(res.json().get('elabftw_version','0.0.0').split('.')[0])<5:
+          raise ValueError('Old eLabFTW server installation')
+        elabApi  = ElabFTWApi(url, config['remote']['key'])
+        response = elabApi.readEntry('items?q=category%3AProjectGroup&state=1,2&scope=3&limit=9999')
+        if response==[{}]:                                           # answer of readEntry in case of an error
+          raise ValueError('The storage blocks could not be read')
+      except Exception as e:
         self.row4Button2.setTestResult(False)
-        showMessage(self, 'Configuration error', 'Wrong API key')
-
-    elif command[0] is Command.TEST_SERVERPG and self.elabApi is not None:
-      idxList = [i[1] for i in self.serverPG if i[0]==self.serverProjectGroupLabel.currentText()]
-      if not idxList:
+        showMessage(self, 'Configuration error', f'Could not verify the API key: {e}')
         return
-      entry = self.elabApi.readEntry('items',idxList[0])[0]
-      body = entry.get('body') or ''
-      body = body if PROJECT_GROUP_NOTICE in body else PROJECT_GROUP_NOTICE+body
-      body+= f'<br>Tested access by {self.configuration["userID"]} on {datetime.now().isoformat()} <br>'
-      if entry.get('state') == ELAB_STATE_ARCHIVED:
-        self.row5Button2.setTestResult(False)
-        showMessage(self, 'Configuration error', 'This storage block is archived and cannot be changed. '
-                    'Ask your eLabFTW admin.')
-      elif self.elabApi.updateEntry('items', idxList[0], {'body':body}):
-        self.projectGroupTested = True
-        self.row5Button2.setTestResult(True)
-      else:
-        self.row5Button2.setTestResult(False)
-        showMessage(self, 'Configuration error', 'You do not have write access to this storage block')
+      # success
+      self.elabApi = elabApi
+      self.row4Button2.setTestResult(True)
+      if not response:
+        showMessage(self, 'Configuration error', 'Please ask your database admin to add your project group or groups.')
+      self.serverProjectGroupLabel.clear()
+      for i in response:
+        self.serverProjectGroupLabel.addItem(i['title'], {'title':i['title'], 'id':i['id'], 'canRead':i['canread'],
+                                                          'canWrite':i['canwrite']})
+      block = config['remote'].get('config', {})
+      index = next((i for i in range(len(response)) if response[i]['id']==block.get('id')
+                    and response[i]['title']==block.get('title')), -1)
+      self.serverProjectGroupLabel.setCurrentIndex(index)        # keep the block, never preselect another one
+      if index==-1:
+        config['remote'].pop('config', None)
 
-    elif command[0] is Command.LOAD_HIERARCHY:
-      idxList = [i[1] for i in self.serverPG if i[0]==self.serverProjectGroupLabel.currentText()]
-      if self.elabApi is None or not idxList:
+    elif command[0] in (Command.TEST_SERVERPG, Command.LOAD_HIERARCHY):
+      block = self.serverProjectGroupLabel.currentData()
+      if self.elabApi is None or not block:
         showMessage(self, 'Configuration error', 'Verify the API key and select a storage block first.')
         return
-      if key != self.comm.projectGroup:
+      if command[0] is Command.LOAD_HIERARCHY and key != self.comm.projectGroup:
         showMessage(self, 'Configuration error', f'Switch to project group "{key}", then load data hierarchy.')
         return
-      hierarchy = parseDataHierarchy(self.elabApi.readEntry('items',idxList[0])[0].get('metadata'))
+      try:
+        entry = self.elabApi.readEntry('items', block['id'])[0]
+        if not entry:
+          raise ValueError('The storage block could not be read')
+        if command[0] is Command.TEST_SERVERPG:
+          if entry.get('state') == ELAB_STATE_ARCHIVED:
+            raise ValueError('This storage block is archived and cannot be changed. Ask your eLabFTW admin.')
+          body = entry.get('body') or ''
+          body = body if PROJECT_GROUP_NOTICE in body else PROJECT_GROUP_NOTICE+body
+          body+= f'<br>Tested access by {self.configuration["userID"]} on {datetime.now().isoformat()} <br>'
+          if not self.elabApi.updateEntry('items', block['id'], {'body':body}):
+            raise ValueError('You do not have write access to this storage block')
+          self.row5Button2.setTestResult(True)
+          self.verified[key] = copy.deepcopy(config['remote'])
+          return
+      except Exception as e:
+        if command[0] is Command.TEST_SERVERPG:
+          self.row5Button2.setTestResult(False)
+        showMessage(self, 'Configuration error', f'Could not access the storage block: {e}')
+        return
+      hierarchy = parseDataHierarchy(entry.get('metadata'))
       if hierarchy is None:
         showMessage(self, 'Configuration error', 'The storage block has no valid data hierarchy. Some user has'
                     ' to upload data to eLabFTW once.')
@@ -368,28 +386,30 @@ class ProjectGroup(QDialog):
       self.image.setPixmap(pixmap)
 
     elif command[0] is Command.NEW:
-      # when new project group: api-key is highlighted
-      # new pg name has to be small letters, no spaces, no special characters
-      #
-      self.formL.removeWidget(self.selectGroup)
-      self.formL.addWidget(self.groupTextField, 0, 0)
-      self.directoryLabel.setText('Data folder: ')
-      self.addOnLabel.setText('Add-on folder: ')
-      self.serverLabel.setText('')
-      self.apiKeyLabel.setText('')
-      self.image.setPixmap(QPixmap())
-      self.comboboxActive = False
+      name, ok = QInputDialog.getText(self, 'New project group', 'Name of the new project group')
+      if not ok:
+        return
+      if name in self.configuration['projectGroups'] or re.fullmatch(r'\w{3,}', name) is None:
+        showMessage(self, 'Configuration error', 'The name exists already, or is not valid: it needs at least three '
+                    'characters, and only letters, digits and underscores.')
+        return
+      self.configuration['projectGroups'][name] = {'local':{'path':''}, 'remote':{},
+          'addOnDir':str(Path(__file__).parent.parent.parent/'add_ons'),
+          'addOns':{'project':{}, 'extractors':{}, 'table':{}}}
+      self.selectGroup.addItem(name)
+      self.selectGroup.setCurrentText(name)
 
     elif command[0] is Command.DEL:
+      if self.selectGroup.count()==1:
+        showMessage(self, 'Configuration error', 'The only project group cannot be removed.')
+        return
       button = QMessageBox.question(self, 'Remove project group?', 'Do you really want to remove this project group from the configuration (data will remain)?',
                                     QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                                     QMessageBox.StandardButton.No)
       if button == QMessageBox.StandardButton.Yes:
+        self.selectGroup.removeItem(self.selectGroup.currentIndex())                     # shows another group
         del self.configuration['projectGroups'][key]
-        self.selectGroup.removeItem(self.selectGroup.currentIndex())
-        self.selectGroup.setCurrentIndex(0)
-        self.execute([Command.TEST_APIKEY])
-        self.execute([Command.TEST_SERVERPG])
+        self.verified.pop(key, None)
     else:
       logging.error('Got some button, without definition %s', command)
     return
@@ -402,20 +422,24 @@ class ProjectGroup(QDialog):
     Args:
       item (str): name of project group
     """
-    config = self.configuration['projectGroups'].get(item, self.emptyConfig)
+    config = self.configuration['projectGroups'][item]
     self.directoryLabel.setText('Data folder: ' + config['local'].get('path',''))
     self.addOnLabel.setText('Add-on folder: ' + config.get('addOnDir',''))
+    self.commonFolder.setText(config.get('commonFolder', 'commonFiles'))
+    self.image.setPixmap(QPixmap())
+    for widget in (self.serverLabel, self.apiKeyLabel):
+      widget.blockSignals(True)                                                      # not changed by the user
     self.serverLabel.setText(config['remote'].get('url', ''))
-    if config['remote'].get('key', ''):
-      self.apiKeyLabel.setText('--- API key hidden ---')
-    else:
-      self.apiKeyLabel.setText('')
-    remoteConfig = config['remote'].get('config', {})
-    self.serverPG = {(remoteConfig['title'], remoteConfig['id'], remoteConfig['canRead'], remoteConfig['canWrite'])} \
-                    if remoteConfig else set()
+    self.apiKeyLabel.setText(HIDDEN_KEY if config['remote'].get('key', '') else '')
+    for widget in (self.serverLabel, self.apiKeyLabel):
+      widget.blockSignals(False)
+    self.elabApi = None
+    for button in (self.row3Button, self.row4Button2, self.row5Button2):
+      button.setTestResult(None)
     self.serverProjectGroupLabel.clear()
-    self.serverProjectGroupLabel.addItems([i[0] for i in self.serverPG])
-    self.projectGroupTested = bool(remoteConfig)
+    if block := config['remote'].get('config', {}):
+      self.serverProjectGroupLabel.addItem(block['title'], block)
+      self.serverProjectGroupLabel.setCurrentIndex(0)                  # not automatic with a placeholder text
     return
 
 

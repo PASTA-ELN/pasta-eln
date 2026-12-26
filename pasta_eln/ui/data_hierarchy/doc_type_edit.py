@@ -6,21 +6,24 @@ import qtawesome as qta
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 from ...constants import allIcons, reservedDocTypeShortcuts
+from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button, ButtonStyle, shortcut
 from ..message_dialog import showMessage
 
 
 class DocTypeEditor(QDialog):
   """ Edit properties of a docType """
-  def __init__(self, docTypes:dict[str,tuple[str,str,str]], docType:str):
+  def __init__(self, comm:Communicate, docTypes:dict[str,tuple[str,str,str]], docType:str):
     """
     Initialization
 
     Args:
+      comm (Communicate): shared communication object
       docTypes (dict): title, icon and shortcut of all item types
       docType (str): item type to edit; empty for a new one
     """
     super().__init__()
+    self.comm     = comm
     self.docTypes = docTypes
     self.docType  = docType
     self.tasks:list[dict[str,Any]] = []                      # SQL tasks for SchemeEditor.change, after accept

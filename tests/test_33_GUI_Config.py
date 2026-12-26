@@ -28,7 +28,7 @@ def test_detail_level_controls_advanced_settings(qtbot):
   comm = Communicate('research')
   waitForBackend(qtbot, comm)
   comm.configuration['GUI']['detailsLevel'] = 'Default'
-  dialog = ConfigurationGUI(comm, lambda _: None)
+  dialog = ConfigurationGUI(comm)
   qtbot.addWidget(dialog)
   assert dialog.sectionGroups['advanced'].isHidden()
   dialog.detailsLevel.setCurrentText('Advanced')

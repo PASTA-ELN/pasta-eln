@@ -291,7 +291,7 @@ class SchemeEditor(QDialog):
       if self.finishDocType():                                            # keep the table, it is loaded again
         docTypes = {i[0]:i[1:] for i in
                     self.workingCopy.execute('SELECT docType, title, icon, shortcut FROM docTypes')}
-        dialog = DocTypeEditor(docTypes, docType if action is Command.EDIT else '')
+        dialog = DocTypeEditor(self.comm, docTypes, docType if action is Command.EDIT else '')
         if dialog.exec():
           self.change(dialog.tasks)
           self.loadDocTypes(dialog.docType)

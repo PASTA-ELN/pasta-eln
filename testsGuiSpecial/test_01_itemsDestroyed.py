@@ -157,7 +157,7 @@ def test_exampleProject(qtbot, monkeypatch, tmp_path):
     sqlExample = "SELECT id, path FROM main JOIN branches USING(id) WHERE name='PASTAs Example Project'"
     exampleIDs = set()
     for _ in range(2):                                            # second time: replaces the previous example
-      setup = ConfigurationSetup(communicate, lambda: None)
+      setup = ConfigurationSetup(communicate)
       qtbot.addWidget(setup)
       setup.execute([SetupCommand.ANALYSE])
       examples = readDB(sqlExample, group='lab2')
