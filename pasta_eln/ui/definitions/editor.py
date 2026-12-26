@@ -126,14 +126,20 @@ class Editor(QDialog):
         self.data = importedData.rename({'description':'label'}, axis=1)[['key', 'label', 'PURL', 'defType']]
         self.paint()
     elif command is Command.ADDON:
-      if (data := callAddOn('definition_autofill', self.comm, self.data, self)) is not None:
+      data = self.getDataframe().rename({'description':'label'}, axis=1)
+      if (data := callAddOn('definition_autofill', self.comm, data, self)) is not None:
         self.data = data
         self.paint()
     elif command is Command.CANCEL:
       self.reject()
     elif command is Command.SAVE:
+      df     = self.getDataframe()
+      labels = df[df['defType']=='class']['description'].str.strip()
+      if (labels=='').any() or labels.duplicated().any():
+        QMessageBox.warning(self, 'Invalid labels', 'Each item type needs a label that no other item type has.')
+        return
       tasks:list[dict[str,Any]] = []
-      for _, row in self.getDataframe().iterrows():
+      for _, row in df.iterrows():
         key, description, purl, dType = row.values
         if dType == 'class':
           tasks.append({'type':'one', 'cmd':'UPDATE docTypes SET PURL = ?, title = ? WHERE docType = ?',
@@ -142,6 +148,7 @@ class Editor(QDialog):
           tasks.append({'type':'one', 'cmd':'INSERT OR REPLACE INTO definitions VALUES (?, ?, ?);',
                         'list':[key, description, purl]})
       self.comm.uiSendSQL.emit(tasks)
+      self.comm.start()                                               # reload labels of item types everywhere
       self.accept()
     else:
       logging.error('Command unknown: %s',command, exc_info=True)

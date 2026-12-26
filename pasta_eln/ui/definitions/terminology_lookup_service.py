@@ -27,6 +27,7 @@ class TerminologyLookupService:
   """
   def __init__(self) -> None:
     self.sessionTimeout = 20                 # Timeout in seconds for the requests send to the lookup services
+    self.errors: list[str] = []                                        # of the last lookup; shown to the user
 
 
   async def doLookup(self, searchTerm: str) -> list[dict[str, Any]]:
@@ -39,7 +40,7 @@ class TerminologyLookupService:
     """
     if not searchTerm.strip():
       return []
-    errors = []
+    self.errors = []
     results = []
 
     # Define a function to perform the HTTP request
@@ -61,13 +62,13 @@ class TerminologyLookupService:
           if response.status_code == 200:
             webResult = response.json()
             return self.parseWebResult(searchTerm, webResult, service)
-          errors.append(f"Error querying {service['name']}: {response.status_code} {response.reason}")
+          self.errors.append(f"Error querying {service['name']}: {response.status_code} {response.reason}")
         except requests.Timeout as e:
           if attempt < retries:
             continue
-          errors.append(f"Exception querying {service['name']}: {str(e)}")
+          self.errors.append(f"Exception querying {service['name']}: {str(e)}")
         except requests.RequestException as e:
-          errors.append(f"Exception querying {service['name']}: {str(e)}")
+          self.errors.append(f"Exception querying {service['name']}: {str(e)}")
         break
       return None
 
@@ -80,9 +81,6 @@ class TerminologyLookupService:
     for result in fetchedResults:
       if result:
         results.append(result)
-    # Log any errors
-    if errors:
-      logging.error('Session request errors: %s', errors, exc_info=True)
     return results
 
 

@@ -1,5 +1,5 @@
 """ ListFeeDelegate module used for the table views """
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex
+from PySide6.QtCore import QAbstractItemModel, QModelIndex, QPersistentModelIndex
 from PySide6.QtWidgets import QLineEdit, QStyledItemDelegate, QStyleOptionViewItem, QWidget
 
 
@@ -22,8 +22,18 @@ class ListFreeDelegate(QStyledItemDelegate):
     Returns:
       QWidget: Editor widget for the selected model item
     """
-    #remove listItem data
-    indexListItem = index.model().index(index.row(), 4)
-    index.model().setData(indexListItem, '')
-    #normal stuff
     return QLineEdit(parent)
+
+
+  def setModelData(self, editor:QWidget, model:QAbstractItemModel, index:QModelIndex | QPersistentModelIndex) -> None:
+    """
+    Take over the entry; a property has either an item list or a free list
+
+    Args:
+      editor (QWidget): widget with the entry
+      model (QAbstractItemModel): model to change
+      index (Union[QModelIndex, QPersistentModelIndex]): Cell index
+    """
+    super().setModelData(editor, model, index)
+    if index.data():
+      model.setData(model.index(index.row(), 4), '')

@@ -8,6 +8,15 @@ class NameColumnDelegate(QStyledItemDelegate):
   """
   Delegate for creating the line edit with lookup icon for the iri column in data hierarchy editor tables
   """
+  def __init__(self, fixedNames:set[str]):
+    """
+    Args:
+      fixedNames (set): names that cannot be changed: required or inherited from the parent item type
+    """
+    super().__init__()
+    self.fixedNames = fixedNames
+
+
   def createEditor(self,
                    parent: QWidget,
                    option: QStyleOptionViewItem,
@@ -22,7 +31,7 @@ class NameColumnDelegate(QStyledItemDelegate):
     Returns:
       QWidget: Editor widget for the selected model item
     """
-    if index.data() in ['name','tags','comment']:
+    if index.data() in self.fixedNames:
       return QWidget(parent)
     editor = QLineEdit(parent)                                               # pylint: disable=qt-local-widget
     editor.setValidator(QRegularExpressionValidator(r'[a-z][a-z0-9]+'))

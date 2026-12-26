@@ -14,11 +14,9 @@ from zipfile import ZipFile
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHeaderView, QLabel, QListWidget,
                                QListWidgetItem, QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
-from ...addons import waitForBackend
 from ..message_dialog import showMessage
 
 SCHEMA_COMPARE  = ['unit', 'mandatory', 'list']                          # field properties compared during import
-SCHEMA_CMD      = 'SELECT docType, class, idx, name, unit, mandatory, list FROM docTypeSchema'
 
 
 class ImportAction(Enum):
@@ -29,16 +27,16 @@ class ImportAction(Enum):
   REPLACE = 'Replace'
 
 
-def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,str]]:
+def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileName:str='') -> list[dict[str,Any]]:
   """ Import docTypes from an ELN file, after a preview of the differences
 
   Args:
-    comm (Communicate): Shared communication object.
     widget (QWidget): parent widget
+    schemas (dict): present item types with their fields, which are rows of docTypeSchema
     fileName (str): ELN file whose items are imported next: no dialog if the docTypes do not differ; if empty, ask
 
   Returns:
-    list: docType and title of the imported docTypes; empty if nothing was imported
+    list: SQL tasks that import the docTypes, not executed yet; empty if there is nothing to import
   """
   withItems = bool(fileName)
   if not fileName:
@@ -76,14 +74,6 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
     if not withItems:
       showMessage(widget, 'Nothing to import', 'This ELN file does not contain item types.')
     return []
-  # read information from PASTA-Database
-  _, schema = waitForBackend(comm.backendThread.worker.beSendSQL,
-                             lambda: comm.uiSendSQL.emit([{'type':'get_df', 'cmd':SCHEMA_CMD}]),
-                             lambda cmd, _: cmd==SCHEMA_CMD)
-  schemas:dict[str, list[dict[str,Any]]] = {docType:[] for docType in comm.docTypesTitles}
-  for row in schema.fillna('').to_dict('records'):
-    if row['docType'] in schemas and row['name']:
-      schemas[row['docType']].append(row)
   # compare with the project group
   comparison = []
   for docTypeInfo in docTypeInfos:
@@ -98,7 +88,7 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
     entry['added']   = [label[key] for key in new if key not in current]
     entry['removed'] = [label[key] for key in current if key not in new]
     entry['changed'] = [label[key] for key in new if key in current and
-                        any(new[key][i]!=current[key][i] for i in SCHEMA_COMPARE)]
+                        any(new[key][i]!=(current[key][i] or '') for i in SCHEMA_COMPARE)]
     if entry['added'] or entry['removed'] or entry['changed']:
       actions = [ImportAction.MERGE, ImportAction.REPLACE, ImportAction.SKIP] if entry['added'] else \
                 [ImportAction.SKIP, ImportAction.REPLACE]                           # the first is the default
@@ -151,10 +141,8 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
     report.append(f'- {docTypeInfo["title"]}: {text}')
     if missingLinks:
       report.append(f'  - links to item types that do not exist: {", ".join(sorted(missingLinks))}')
-  comm.uiSendSQL.emit(tasks)
-  comm.start()                                                                               # reload docTypes
   showMessage(widget, 'Import item types', 'Imported item types:\n' + '\n'.join(report))
-  return [(i['docType'], i['title']) for i in docTypeInfos if i['docType'] in importDialog.importActions]
+  return tasks
 
 
 class DocTypeSelectDialog(QDialog):
@@ -171,7 +159,7 @@ class DocTypeSelectDialog(QDialog):
     self.selected:list[str] = []
     self.setWindowTitle('Export item types')
     mainL = QVBoxLayout(self)
-    mainL.addWidget(QLabel('Select the item types to export as ELN file'))
+    mainL.addWidget(QLabel('Select the item types to export as ELN file. Unsaved changes are not exported.'))
     self.listW = QListWidget()
     for docType, info in comm.docTypesTitles.items():
       if docType.startswith('x'):                                                       # projects and folders

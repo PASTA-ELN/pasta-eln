@@ -34,10 +34,6 @@ class ListItemDelegate(QStyledItemDelegate):
     indexName = index.model().index(index.row(), 0)
     if not indexName.data():
       return None                                                                 # type: ignore[return-value]
-    # remove listItem data
-    indexListFree = index.model().index(index.row(), 5)
-    index.model().setData(indexListFree, '')
-    # do conventional step
     self.comboBox = QComboBox(parent)
     _ = [self.comboBox.addItem(text, data) for (data, text) in [('','')]+self.docTypesLabels]
     return self.comboBox
@@ -54,6 +50,8 @@ class ListItemDelegate(QStyledItemDelegate):
     """
     currentText = index.data(Qt.ItemDataRole.EditRole)
     if isinstance(editor, QComboBox):
+      if currentText and editor.findText(currentText) < 0:          # link to an item type that does not exist
+        editor.addItem(currentText)
       editor.setCurrentText(currentText)
     return
 
@@ -72,6 +70,8 @@ class ListItemDelegate(QStyledItemDelegate):
     """
     if isinstance(editor, QComboBox):
       model.setData(index, editor.currentText(), Qt.ItemDataRole.EditRole)
+      if editor.currentText():                                            # either an item list or a free list
+        model.setData(model.index(index.row(), 5), '')
     return
 
 
