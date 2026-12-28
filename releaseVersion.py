@@ -284,6 +284,13 @@ def runTests() -> list[str]:
     list[str]: failed tests and coverage report; empty if all succeeded
   """
   print('Start running tests')
+  try:                                            # testsComplicated needs Nextcloud: stop before the long run
+    config = json.loads((Path.home()/'.pastaELN_testing.json').read_text(encoding='utf-8'))['nextcloud']
+    with urlopen(f"{config['url'].rstrip('/')}/status.php", timeout=10):
+      pass
+  except OSError as error:                                 # no configuration file, no connection, server down
+    print(f'**ERROR: no connection to Nextcloud, tests not started: {error}')
+    return ['No connection to Nextcloud: tests not started']
   coverageArgs = [sys.executable, '-m', 'coverage', 'run', '--source=pasta_eln']
   firstTest = True
   failures = []
@@ -295,20 +302,17 @@ def runTests() -> list[str]:
       result = subprocess.run(coverageArgs + coverageOption + ['-m', 'pytest', '-s', '--no-skip', f'{folder}/{fileI}'],
                               capture_output=True, check=False)
       firstTest = False
-      success = result.stdout.decode('utf-8').count('*** DONE WITH VERIFY ***')
-      if success==1:
-        success += result.stdout.decode('utf-8').count('**ERROR')
-        success -= result.stdout.decode('utf-8').count('**ERROR Red: FAILURE and ERROR')
-        for badWord in ['**ERROR got a file','FAILED','ModuleNotFoundError']:
-          success += result.stdout.decode('utf-8').count(badWord)
-      success += result.stdout.decode('utf-8').count('========= FAILURES =========')
-      success += result.stdout.decode('utf-8').count('========== ERRORS ==========')
-      if success==0:
+      # return code and all errors, except those the test file expects
+      expected = re.findall(r'# expected error: (.+)', Path(folder, fileI).read_text(encoding='utf-8'))
+      errors   = [line for line in result.stdout.decode('utf-8').splitlines()
+                  if ('**ERROR' in line or '|ERROR:' in line) and not any(text in line for text in expected)]
+      if result.returncode==0 and not errors:
         print(f"  success: Python unit test {fileI}")
       else:
         print(f"  FAILED: Python unit test {fileI}")
         print(f"    run: 'pytest -s {folder}/{fileI}' and check logFile")
-        print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
+        print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n"
+              f"{result.stderr.decode('utf-8')}\n---------------------------\n")
         failures.append(f'{folder}/{fileI}')
   coverageResult = subprocess.run([sys.executable, '-m', 'coverage', 'html'], capture_output=True, check=False)
   reportPath = Path('htmlcov/index.html').resolve()
@@ -456,7 +460,7 @@ if __name__=='__main__':
   runSourceVerification()
   createRequirementsFile()
   if failedTests:
-    print('No release possible, FAILED:\n- '+'\n- '.join(failedTests))
+    print('WARNING** FAILED TESTS:\n- '+'\n- '.join(failedTests))
     sys.exit(1)
   versionLevel = 2 if len(sys.argv)==1 else int(sys.argv[1])
   #test if on main branch

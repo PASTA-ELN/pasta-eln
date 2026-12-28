@@ -16,7 +16,7 @@ from pasta_eln.ui.data_hierarchy import doc_types_eln
 from pasta_eln.ui.gui_communicate import Communicate
 from pasta_eln.ui.main_window import Command, MainWindow
 from pasta_eln.ui.repositories.upload_gui import Command as UploadCommand, UploadGUI
-from tests.helpers import waitForBackend
+from tests.helpers import waitForBackend, waitForWorker
 
 
 @pytest.fixture
@@ -45,10 +45,9 @@ def window(qtbot, monkeypatch, tmp_path):
 
 def run(qtbot, comm, action):
   """Report of the backend after this action"""
-  with qtbot.waitSignal(comm.backendThread.worker.beSendTaskReport, timeout=30_000) as signal:
-    action()
-  assert signal.args[0] is not Task.ERROR, signal.args[1]
-  return signal.args[1]
+  task, report, *_ = waitForWorker(qtbot, comm.backendThread.worker.beSendTaskReport, action)
+  assert task is not Task.ERROR, report
+  return report
 
 
 def sql(comm, command, *values):

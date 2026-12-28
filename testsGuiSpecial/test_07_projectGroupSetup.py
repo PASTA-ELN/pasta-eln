@@ -124,8 +124,9 @@ def test_setup(qtbot, comm, questions, monkeypatch, tmp_path):
     qtbot.addWidget(dialog)
     dialog.execute([SetupCommand.ANALYSE])
     return dialog.mainText
-  # new configuration
-  assert 'Shortcut could not be created' in run()
+  # new configuration; no Desktop folder yet
+  # expected error: Could not create desktop shortcut
+  assert 'Shortcut was created: application menu\n' in run()
   after = loadConfiguration()
   assert data.samefile(after['projectGroups']['research']['local']['path']) and (data/'precious.txt').is_file()
   # incomplete configuration
@@ -134,6 +135,6 @@ def test_setup(qtbot, comm, questions, monkeypatch, tmp_path):
   selectFolder(monkeypatch, tmp_path/'old')
   (tmp_path/'home'/'Desktop').mkdir()
   text = run()
-  assert 'Configuration was repaired' in text and 'Shortcut was created: desktop\n' in text
+  assert 'Configuration was repaired' in text and 'Shortcut was created: desktop, application menu\n' in text
   assert (Path.home()/'Desktop'/'pastaELN.desktop').is_file() and (Path.home()/CONFIGURATION_FILE_NAME).is_file()
   assert loadConfiguration() == after | {'qrPrinter':{}}

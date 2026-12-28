@@ -8,9 +8,10 @@ def getTable(qtbot, comm, docType):
                        lambda _, tableDocType: tableDocType==docType)[0]
 
 
-def test_simple(qtbot, caplog):
+def test_simple(qtbot, caplog, request):
 
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
 
   table = getTable(qtbot, comm, 'measurement')
@@ -26,7 +27,6 @@ def test_simple(qtbot, caplog):
   qtbot.wait(1000)
   path = qtbot.screenshot(dialog)
   print(path)
-  comm.shutdownBackendThread()
 
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
   assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}"

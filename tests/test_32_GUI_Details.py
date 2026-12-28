@@ -9,9 +9,10 @@ from pasta_eln.ui.details.details_hier_item import DetailsHierItem
 from .test_34_GUI_Form import getTable
 from .helpers import waitForBackend
 
-def test_simple(qtbot, caplog):
+def test_simple(qtbot, caplog, request):
 
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Details(comm)
   window.setMinimumSize(300, 800)
@@ -28,15 +29,15 @@ def test_simple(qtbot, caplog):
     path = qtbot.screenshot(window)
     print(path)
 
-  comm.shutdownBackendThread()
 
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
   assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}"
 
 
-def test_edit_requests_document_by_id(qtbot):
+def test_edit_requests_document_by_id(qtbot, request):
   """The form must fetch the full document instead of treating it as a group edit"""
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Details(comm)
   qtbot.addWidget(window)
@@ -49,12 +50,12 @@ def test_edit_requests_document_by_id(qtbot):
   window.onEditButtonClicked()
 
   assert formDocs == [{'id': docID}]
-  comm.shutdownBackendThread()
 
 
-def test_rerun_extractors_uses_table_request(qtbot):
+def test_rerun_extractors_uses_table_request(qtbot, request):
   """Rerunning from Details uses the same all-recipes request as the table"""
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Details(comm)
   qtbot.addWidget(window)
@@ -66,12 +67,12 @@ def test_rerun_extractors_uses_table_request(qtbot):
   window.execute(Command.RERUN_EXTRACTOR)
 
   assert requests == [(Task.EXTRACTOR_RERUN, {'docIDs': [docID], 'recipe': ''})]
-  comm.shutdownBackendThread()
 
 
-def test_advanced_folder_scan_action_toggles_ignore_marker(qtbot, tmp_path):
+def test_advanced_folder_scan_action_toggles_ignore_marker(qtbot, tmp_path, request):
   """Advanced Details actions create and remove the scanner's existing marker"""
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Details(comm)
   qtbot.addWidget(window)
@@ -96,12 +97,12 @@ def test_advanced_folder_scan_action_toggles_ignore_marker(qtbot, tmp_path):
   includeAction = next(item for item in window.actionsMenu.actions() if 'Include folder' in item.text())
   includeAction.trigger()
   assert not (folder / '.pastaELN_ignore').exists()
-  comm.shutdownBackendThread()
 
 
-def test_advanced_attachments_show_current_state_and_request_addition(qtbot):
+def test_advanced_attachments_show_current_state_and_request_addition(qtbot, request):
   """Advanced device details expose the default example's immutable attachment history"""
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Details(comm)
   qtbot.addWidget(window)
@@ -126,7 +127,8 @@ def test_advanced_attachments_show_current_state_and_request_addition(qtbot):
   window.addAttachment('Right side of instrument', sensorID, 'Installed')
   assert requests == [(Task.ADD_ATTACHMENT, {'docID': deviceID, 'location': 'Right side of instrument',
                                               'attachmentID': sensorID, 'remark': 'Installed'})]
-  comm.shutdownBackendThread()
+
+
 def test_shared_locations_use_selected_project_branch():
   """Details describes and acts on the branch selected in the project tree"""
   class DetailState:

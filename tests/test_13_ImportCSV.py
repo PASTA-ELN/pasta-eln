@@ -14,9 +14,10 @@ def verify(self):
   self.assertLessEqual(len(output.split('\n')), 8, 'Check db should have less than 8 almost empty lines')
   return
 
-def test_simple(qtbot, caplog):
+def test_simple(qtbot, caplog, request):
   # start and wait to be up
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Project(comm)
   window.show()
@@ -31,7 +32,5 @@ def test_simple(qtbot, caplog):
   assert 'sample B' in df2['name'].tolist(), 'Sample B incorrect'
   assert 'sample C' in df2['name'].tolist(), 'Sample C incorrect'
 
-  #clean shutdown
-  comm.shutdownBackendThread()
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
   assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}"

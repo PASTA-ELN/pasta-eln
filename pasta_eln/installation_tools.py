@@ -345,10 +345,13 @@ def createShortcut() -> list[str]:
       content+='Exec=pastaELN\n'
     else:                                                               #installation in a virtual environment
       logging.info('In virtual environment, create an alias')
-      with open(Path.home()/'.bashrc','a', encoding='utf-8') as fOut:
-        alias = f"alias pastaELN='{sys.prefix}/bin/python3 -m pasta_eln.gui'"
-        logging.info(alias)
-        fOut.write(f'{alias}\n')
+      alias = f"alias pastaELN='{sys.prefix}/bin/python3 -m pasta_eln.gui'"
+      logging.info(alias)
+      with open(Path.home()/'.bashrc','a+', encoding='utf-8') as fOut:
+        fOut.seek(0)
+        aliases = [line for line in fOut.read().splitlines() if line.startswith('alias pastaELN=')]
+        if aliases[-1:] != [alias]:                                         # the last alias is the active one
+          fOut.write(f'{alias}\n')
       content += f'Exec={sys.prefix}/bin/python3 -m pasta_eln.gui\n'
     content+='Icon='+ (Path(__file__).parent/'Resources'/'Icons'/'favicon64.png').as_posix() + '\n'
     content+='Terminal=false\nType=Application\nCategories=Science;Application;\n'
@@ -362,9 +365,11 @@ def createShortcut() -> list[str]:
     except Exception:
       logging.exception('Could not create desktop shortcut')
     try:
-      with open(Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop','w', encoding='utf-8') as fOut:
+      menuPath = Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop'
+      menuPath.parent.mkdir(parents=True, exist_ok=True)
+      with open(menuPath,'w', encoding='utf-8') as fOut:
         fOut.write(content)
-        os.chmod(Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop', 0o777)
+        os.chmod(menuPath, 0o777)
       places.append('application menu')
     except Exception:
       logging.exception('Could not create application menu entry')

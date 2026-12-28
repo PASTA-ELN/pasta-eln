@@ -16,6 +16,7 @@ class TestImportValidation(unittest.TestCase):
         archive.writestr('crate/ro-crate-metadata.json', json.dumps({
             '@graph': [{'@id': './', '@type': 'Dataset'}]}))
 
+      # expected error: RO-Crate metadata node or root node is missing or ambiguous
       report, statistics = importELN(object(), str(archivePath), 'project')
 
       self.assertEqual(report, 'RO-Crate is invalid and cannot be processed.')

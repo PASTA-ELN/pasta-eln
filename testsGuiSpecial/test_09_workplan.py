@@ -8,7 +8,7 @@ from pasta_eln.installation_tools import exampleData
 from pasta_eln.ui.gui_communicate import Communicate
 from pasta_eln.ui.workplan_creator.procedure_list_item import ProcedureListItem
 from pasta_eln.ui.workplan_creator.workplan_creator_dialog import WorkplanCreatorDialog
-from tests.helpers import waitForBackend
+from tests.helpers import waitForBackend, waitForWorker
 
 
 @pytest.fixture
@@ -17,9 +17,9 @@ def dialog(qtbot):
   exampleData(True, None, 'research', '')
   comm = Communicate('research')
   waitForBackend(qtbot, comm)
-  with qtbot.waitSignal(comm.backendThread.worker.beSendTable) as signal:
-    comm.uiRequestTable.emit('x0', '', True)
-  comm.projectID = signal.args[0]['id'].iloc[0]
+  table = waitForWorker(qtbot, comm.backendThread.worker.beSendTable,
+                        lambda: comm.uiRequestTable.emit('x0', '', True), lambda _, docType: docType=='x0')[0]
+  comm.projectID = table['id'].iloc[0]
   for name, content in (('Alpha', '# A\n- |temp|20|\n- |time|5|\n'), ('Beta', '# B\n- |temp|99|\n')):
     comm.uiRequestTask.emit(Task.ADD_DOC, {'hierStack':[comm.projectID], 'docType':'workflow/procedure',
                                            'doc':{'name':name, 'content':content, 'tags':['v2']}})

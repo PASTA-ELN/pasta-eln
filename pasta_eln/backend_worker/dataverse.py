@@ -44,7 +44,7 @@ class DataverseClient(RepositoryClient):
     success = (resp.status_code == 200 and resp.json().get('data').get('version') is not None)
     return (success, 'Dataverse is reachable') \
       if success \
-      else (success, f"Cannot reach server: {self.serverUrl}, Status: {resp.status_code}, json: {resp.json()}")
+      else (success, f"Cannot reach server: {self.serverUrl}, Status: {resp.status_code}, reply: {resp.text[:200]}")
 
 
   def checkAPIKey(self) -> bool:

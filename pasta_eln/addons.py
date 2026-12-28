@@ -106,9 +106,11 @@ def updateAddOnList(projectGroup:str='') -> dict[str, Any]:
       name        = fileName[:-3]
       try:
         module      = loadNamedModule(directory, name)
-        description = module.description
         _ = module.reqParameter                                                 # check if reqParameter exists
-        otherAddOns[fileName.split('_')[0]][name] = description
+        if hasattr(module, 'description'):
+          otherAddOns[fileName.split('_')[0]][name] = module.description
+        else:
+          errors[name] = 'disabled: add a description to enable this add-on'
       except Exception as e:
         errors[name] = f'** SYNTAX ERROR in add-on **: {e}'
   #update configuration file

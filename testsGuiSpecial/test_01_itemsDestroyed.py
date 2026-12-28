@@ -144,6 +144,7 @@ def test_exampleProject(qtbot, monkeypatch, tmp_path):
     itemID = backend.addData('measurement', {'name': 'simple.csv', 'comment': 'mine'})['id']
     projectPath = backend.basePath/backend.db.getDoc(projectID)['branch'][0]['path']
     backend.exit()
+    # expected error: File "MyProject/data.txt" is on disk but not in the database
     (projectPath/'data.txt').write_text('my data')
     researchPath = Path(configuration['projectGroups']['research']['local']['path'])
     researchFiles = sorted(researchPath.rglob('*'))

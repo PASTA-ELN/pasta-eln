@@ -4,9 +4,10 @@ from pasta_eln.ui.config.main import Configuration
 from pasta_eln.ui.config.gui import ConfigurationGUI
 from .helpers import waitForBackend
 
-def test_simple(qtbot, caplog):
+def test_simple(qtbot, caplog, request):
 
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
 
   dialog = Configuration(comm)
@@ -17,15 +18,15 @@ def test_simple(qtbot, caplog):
   path = qtbot.screenshot(dialog)
   print(path)
 
-  comm.shutdownBackendThread()
 
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
   assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}"
 
 
-def test_detail_level_controls_advanced_settings(qtbot):
+def test_detail_level_controls_advanced_settings(qtbot, request):
   """The Appearance detail level controls visibility of the advanced section"""
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   comm.configuration['GUI']['detailsLevel'] = 'Default'
   dialog = ConfigurationGUI(comm)
@@ -35,4 +36,3 @@ def test_detail_level_controls_advanced_settings(qtbot):
   assert not dialog.sectionGroups['advanced'].isHidden()
   dialog.detailsLevel.setCurrentText('Default')
   assert dialog.sectionGroups['advanced'].isHidden()
-  comm.shutdownBackendThread()
