@@ -34,7 +34,7 @@ class ElabFTWApi:
     # test server
     self.url = ''                                          #initialize: indicator if initialization successful
     self.headers = {'Content-type': 'application/json', 'Authorization': apiKey, 'Accept': 'text/plain'}
-    self.param:dict[str,Any] = {'headers':self.headers, 'verify':verifySSL, 'timeout':10}
+    self.param:dict[str,Any] = {'headers':self.headers, 'verify':verifySSL, 'timeout':(10,60)} # connect, read
     self.session = requests.Session()
     try:
       response = self.session.get(f'{url}info', **self.param)
@@ -135,7 +135,7 @@ class ElabFTWApi:
     Returns:
       bool: success of operation
     """
-    response = self.session.delete(f'{self.url}{entryType}/{identifier}', **(self.param|{'timeout':60}))
+    response = self.session.delete(f'{self.url}{entryType}/{identifier}', **self.param)
     if response.status_code == 204:
       return True
     logging.error('Occurred in delete of url %s', entryType, exc_info=True)
@@ -225,8 +225,7 @@ class ElabFTWApi:
     Returns:
       bool: success of operation
     """
-    response = self.session.delete(f'{self.url}{entryType}/{identifier}/uploads/{uploadID}',
-                                   **(self.param|{'timeout':60}))
+    response = self.session.delete(f'{self.url}{entryType}/{identifier}/uploads/{uploadID}', **self.param)
     if response.status_code == 204:
       return True
     logging.error('occurred in upload delete of url %s/%s/uploads/%s',entryType,identifier,uploadID, exc_info=True)
