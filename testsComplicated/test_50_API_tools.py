@@ -11,6 +11,7 @@ from pasta_eln.backend_worker.zenodo import ZenodoClient
 from pasta_eln.installation_tools import exampleData
 from pasta_eln.configuration_file import getConfiguration
 from pasta_eln.tools import Tools
+from .misc import callRepository
 
 
 def test_api_and_tools(caplog):
@@ -41,17 +42,23 @@ def test_api_and_tools(caplog):
   # Check the configured repository clients and metadata preparation paths
   repositories = configuration['repositories']
   zenodo = ZenodoClient(repositories['zenodo']['url'], repositories['zenodo']['key'])
-  assert zenodo.checkServer()[0]
+  def testZenodo():
+    success, message = zenodo.checkServer()
+    assert success, message
+  callRepository('Zenodo', testZenodo, caplog)
   metadata = {'author': {'first': 'Coverage', 'last': 'Test', 'orcid': '',
                          'email': 'coverage@example.com',
                          'organizations': [{'organization': 'PASTA-ELN'}]},
               'title': 'Coverage test', 'description': 'Coverage test',
               'keywords': ['coverage'], 'category': 'computer-science', 'additional': {}}
   assert zenodo.prepareMetadata(metadata)
-  dataverse = DataverseClient(repositories['dataverse']['url'], repositories['dataverse']['key'],
-                              repositories['dataverse']['dataverse'])
-  assert dataverse.checkServer()[0]
-  assert dataverse.prepareMetadata(metadata)
+  def testDataverse():
+    dataverse = DataverseClient(repositories['dataverse']['url'], repositories['dataverse']['key'],
+                                repositories['dataverse']['dataverse'])
+    success, message = dataverse.checkServer()
+    assert success, message
+    assert dataverse.prepareMetadata(metadata)
+  callRepository('Dataverse', testDataverse, caplog)
 
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
   assert not errors, f'Logging errors found: {[record.getMessage() for record in errors]}'

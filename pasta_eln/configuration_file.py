@@ -60,6 +60,7 @@ def getRORIDLabel(idString: str) -> str:
   """
   import requests
   reply = requests.get(f'https://api.ror.org/organizations/{idString}', timeout=10)
+  reply.raise_for_status()
   labels = [item for item in reply.json()['names'] if 'ror_display' in item['types']]
   labels = labels or [item for item in reply.json()['names'] if 'acronym' not in item['types']]
   labels = labels or reply.json()['names']
@@ -75,6 +76,7 @@ def getORCIDName(idString: str) -> tuple[str, str]:
   """
   import requests
   reply = requests.get(f'https://pub.orcid.org/v3.0/{idString}', timeout=10)
+  reply.raise_for_status()
   text = reply.content.decode()
   first = text.split('<personal-details:given-names>')[1].split('</personal-details:given-names>')[0]
   last = text.split('<personal-details:family-name>')[1].split('</personal-details:family-name>')[0]

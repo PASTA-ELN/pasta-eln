@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tokenize
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 try:
@@ -291,6 +292,16 @@ def runTests() -> list[str]:
   except OSError as error:                                 # no configuration file, no connection, server down
     print(f'**ERROR: no connection to Nextcloud, tests not started: {error}')
     return ['No connection to Nextcloud: tests not started']
+
+  try:                                                      # testsComplicated needs eLabFTW: same, stop early
+    config = json.loads((Path.home()/'.pastaELN.json').read_text(encoding='utf-8'))
+    url = config['projectGroups']['research']['remote']['url']
+    with urlopen(f"{url.rstrip('/')}/info", timeout=10):
+      pass
+  except (OSError, KeyError, ValueError) as error:              # no configuration, no connection, server down
+    if not (isinstance(error, HTTPError) and error.code in (401, 403)):       # answers, but wants the API key
+      print(f'**ERROR: no connection to eLabFTW, tests not started: {error}')
+      return ['No connection to eLabFTW: tests not started']
   coverageArgs = [sys.executable, '-m', 'coverage', 'run', '--source=pasta_eln']
   firstTest = True
   failures = []
@@ -308,6 +319,9 @@ def runTests() -> list[str]:
                   if ('**ERROR' in line or '|ERROR:' in line) and all(text not in line for text in expected)]
       if result.returncode==0 and not errors:
         print(f"  success: Python unit test {fileI}")
+        for line in result.stdout.decode('utf-8').splitlines():
+          if 'UserWarning:' in line and 'do not change code' in line:
+            print(f"    {line.split('UserWarning: ')[-1].strip()}")
       else:
         print(f"  FAILED: Python unit test {fileI}")
         print(f"    run: 'pytest -s {folder}/{fileI}' and check logFile")
