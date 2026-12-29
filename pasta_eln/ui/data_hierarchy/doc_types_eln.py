@@ -51,7 +51,7 @@ def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileNa
       metadataFile = next(i for i in elnFile.namelist() if PurePosixPath(i).parts[1:]==('ro-crate-metadata.json',))
       graph = json.loads(elnFile.read(metadataFile))['@graph']
     nodes = {i['@id']:i for i in graph}
-    docTypeInfos = []                                                      # empty for ELN files of other ELNs
+    docTypeInfos:list[dict[str,Any]] = []                                  # empty for ELN files of other ELNs
     for node in graph:
       if node['@type']!='DefinedTermSet' or not node['@id'].startswith('#itemtype-') or not node.get('name') or \
          not node.get('identifier') or node['identifier'].startswith('x'):              # projects and folders

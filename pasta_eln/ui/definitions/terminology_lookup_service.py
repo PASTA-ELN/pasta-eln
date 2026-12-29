@@ -63,6 +63,9 @@ class TerminologyLookupService:
                                   timeout=service.get('timeout', self.sessionTimeout))
           if response.status_code == 200:
             webResult = response.json()
+            if 'error' in webResult:                                # Wikimedia reports errors with status 200
+              self.errors.append(f"Error querying {service['name']}: {webResult['error']}")
+              return None
             return self.parseWebResult(searchTerm, webResult, service)
           if response.status_code >= 500 and attempt < serverErrorRetries:
             time.sleep(1)

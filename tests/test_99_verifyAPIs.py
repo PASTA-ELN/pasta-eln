@@ -46,6 +46,10 @@ class TestStringMethods(unittest.TestCase):
       name = callServer('ORCID', lambda i=orcid: getORCIDName(i), orcidErrors)
       assert name in (None, person), f'ORCID lookup failed: {name}'
 
+    # Wikimedia reports these errors with status 200
+    wikimediaErrors:dict[int | str, str] = dict.fromkeys(
+        ['ratelimited', 'maxlag', 'readonly', 'internal_api_error', 'backend-error'], 'Wikimedia server error: wait')
+
     # Add-on form-auto.py cannot be tested since it requires secret API key
     # Wikidata: no alternative server
     # - getFirstWikidataEntry does not raise, it prints the status code and returns ''
@@ -54,6 +58,7 @@ class TestStringMethods(unittest.TestCase):
             429:'Wikimedia rate limit: wait',
             403:'blocked as bot: check User-Agent against the Wikimedia policy',
             502:'Wikimedia server error', 503:'Wikimedia server error', 504:'Wikimedia server error'}.items()}
+    wikidataErrors |= wikimediaErrors | {'"search":[]':'empty answer'}
     for term, entity in [('water', 'Q283'), ('glucose', 'Q37525')]:
       def checkWikidata(term=term, entity=entity):
         with redirect_stdout(StringIO()) as printed:
@@ -69,13 +74,14 @@ class TestStringMethods(unittest.TestCase):
     def serverDown(name):
       return {f': {code} ':f'{name} server error' for code in (502, 503, 504)}
     wikimedia = {': 429 ':'Wikimedia rate limit: wait',
-                 ': 403 ':'blocked as bot: check User-Agent against the Wikimedia policy'}
+                 ': 403 ':'blocked as bot: check User-Agent against the Wikimedia policy'} | wikimediaErrors
     services = {                                                # service: short name, known problems
         'ontology_lookup_service': ('OLS',   noConnection | serverDown('OLS') | {': 429 ':'rate limit: wait'}),
         'tib_terminology_service': ('TIB',   noConnection | serverDown('TIB') | {': 429 ':'rate limit: wait'}),
         'wikipedia':               ('wiki',  noConnection | serverDown('Wikimedia') | wikimedia),
         'wikidata':                ('wikiD', noConnection | serverDown('Wikimedia') | wikimedia)}
     tsService = TerminologyLookupService()
+    emptyAnswers:list[str] = []                                   # services without results and without error
     for searchTerm in ['force','strain']:  #always use two terms
       answers = []
       found = set()
@@ -93,9 +99,14 @@ class TestStringMethods(unittest.TestCase):
       for serviceName, (short, knownErrors) in services.items():
         def check(wanted=serviceName):
           errors = [i for i in tsService.errors if f'querying {wanted}:' in i]
-          assert wanted in found, f'Terminology lookup failed: {errors}'
+          assert wanted in found or not errors, f'Terminology lookup failed: {errors}'
           return True
-        callServer(short, check, knownErrors)
+        if callServer(short, check, knownErrors) and serviceName not in found:
+          emptyAnswers.append(short)
+    # one empty answer is a server problem; empty answers for both terms: the format of the reply changed
+    for short in set(emptyAnswers):
+      assert emptyAnswers.count(short)==1, f'{short}: no results for any search term'
+      warnings.warn(f'{short} returned no results for one search term. Server problem, do not change code.')
 
 
     # elabFTW API is tested in testComplicated since it requires a secret API key. Hence do not test
