@@ -1,38 +1,38 @@
-""" Widget: setup tab inside the configuration dialog window """
+""" Dialog: installation repair, shortcut creation, and example data """
 import logging
-from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from typing import Any
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QVBoxLayout
+from ...configuration_file import CONFIGURATION_FILE_NAME
 from ...constants import exampleDataString, setupText
 from ...installation_tools import configuration, createShortcut, exampleData, hardRestart
 from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button, ButtonStyle
 
 
-class ConfigurationSetup(QWidget):
+class ConfigurationSetup(QDialog):
   """
   Main class
   """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): Shared communication object
-      callbackFinished (function): callback function to call upon end
     """
     super().__init__()
     self.comm = comm
+
+    self.setWindowTitle('Setup')
 
     #GUI elements
     self.mainL = QVBoxLayout()
     self.setMinimumWidth(400)
     self.setMinimumHeight(500)
     self.setLayout(self.mainL)
-    self.callbackFinished = callbackFinished
 
     self.mainText = setupText                                                                      # make copy
     self.text = QLabel()
@@ -78,13 +78,17 @@ class ConfigurationSetup(QWidget):
       if res =='':
         self.mainText = self.mainText.replace('- Configuration of preferences','- Configuration of preferences is acceptable' )
         self.text.setText(self.mainText)
+      elif (Path.home()/CONFIGURATION_FILE_NAME).is_file():            # keep project groups and their folders
+        configuration('repair', '')
+        self.mainText = self.mainText.replace('- Configuration of preferences', '- Configuration was repaired')
+        self.text.setText(self.mainText)
       else:
         dirName = QFileDialog.getExistingDirectory(self, 'Select data folder', str(Path.home()))
         if not dirName:
           self.mainText = self.mainText.replace('- Configuration of preferences', '- Configuration: no data folder selected')
           self.text.setText(self.mainText)
         elif list(Path(dirName).iterdir()):
-          button = QMessageBox.question(self, 'Remove all content?', 'Folder is not empty. Do you want to remove all content?',
+          button = QMessageBox.question(self, 'Use non-empty folder?', 'The folder is not empty. Do you want to use it? Its content is kept.',
                                         QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                                         QMessageBox.StandardButton.No)
           if button == QMessageBox.StandardButton.Yes:
@@ -99,8 +103,9 @@ class ConfigurationSetup(QWidget):
                                     QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                                     QMessageBox.StandardButton.No)
       if button == QMessageBox.StandardButton.Yes:
-        createShortcut()
-        self.mainText = self.mainText.replace('- Shortcut creation', '- Shortcut was created')
+        places = createShortcut()
+        self.mainText = self.mainText.replace('- Shortcut creation', f'- Shortcut was created: {", ".join(places)}'
+                                              if places else '- Shortcut could not be created')
       else:
         self.mainText = self.mainText.replace('- Shortcut creation', '- Shortcut was not created')
       self.text.setText(self.mainText)
@@ -110,7 +115,7 @@ class ConfigurationSetup(QWidget):
                                     QMessageBox.StandardButton.No)
       if button == QMessageBox.StandardButton.Yes:
         self.progressBar.show()
-        exampleData(True, self.callbackProgress)
+        exampleData(False, self.callbackProgress, self.comm.projectGroup)
         self.mainText = self.mainText.replace('- Example project', '- Example project was added')
       else:
         self.mainText = self.mainText.replace('- Example project', '- Example project was not added')
@@ -121,7 +126,6 @@ class ConfigurationSetup(QWidget):
       logging.info('Setup analyse end')
     elif command[0] is Command.FINISHED:        # What do do when setup is finished: success or unsuccessfully
       hardRestart()
-      # self.callbackFinished()
     return
 
 

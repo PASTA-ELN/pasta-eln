@@ -19,7 +19,7 @@ class FilterRow(QWidget):
     """
     super().__init__()
     self.column = QComboBox(self)
-    self.column.addItems(tableView.tableData.columns.to_list())
+    self.column.addItems(tableView.model.df.columns.to_list())
     self.text = QLineEdit(self)
     self.text.setPlaceholderText('Filter text, or >=, <=, >, < number')
     self.invert = Button('', tableView, icon='ph.selection-inverse-fill', tooltip='Invert filter', flat=True,

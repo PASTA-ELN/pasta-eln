@@ -1,4 +1,4 @@
-""" Allow syncing to elabFTW server """
+""" Allow syncing to ElabFTW server """
 import copy
 import json
 import logging
@@ -25,7 +25,7 @@ ELAB_STATE_ARCHIVED = 2
 
 
 def parseDataHierarchy(metadata:str|None) -> dict[str,list[list[Any]]]|None:
-  """ Validate the data hierarchy stored in the metadata of the eLabFTW project group
+  """ Validate the data hierarchy stored in the metadata of the ElabFTW project group
   - users can edit the project group on the server, hence everything is checked
 
   Args:
@@ -62,7 +62,7 @@ def cliCallback(api:ElabFTWApi , entry:str, idx:int) -> str:
   Args:
     api (ElabFTWApi): api to ask about more information
     entry (str): entry type to ask about
-    idx (int): entry number on elabFTW server
+    idx (int): entry number on ElabFTW server
 
   Returns:
     str: mode of processing: g,gA,s,sA
@@ -73,18 +73,20 @@ def cliCallback(api:ElabFTWApi , entry:str, idx:int) -> str:
 
 
 MERGE_LABELS = {
-     -2:'-2: Non-existent eLabFTW item',
+     -2:'-2: Non-existent ElabFTW item',
      -1:'-1: ERROR',
       1:'1: client -> server',
       2:'2: other client -> client',
       3:'3: server -> client',
       4:'4: no change',
-      5:'5: BOTH CHANGE / Merge'
+      5:'5: BOTH CHANGE / Merge',
+      6:'6: changed on the server only, not uploaded',
+      7:'7: changed on this computer only, not downloaded'
     }
 
 
 class Pasta2Elab:
-  """ Allow syncing to elabFTW server"""
+  """ Allow syncing to ElabFTW server"""
 
 
   def __init__(self, backend:Backend, projectGroup:str='', purge:bool=False):
@@ -104,8 +106,8 @@ class Pasta2Elab:
     self.backend = backend
     configuration = self.backend.configuration
     self.projectGroup = projectGroup or configuration['defaultProjectGroup']
-    if not configuration['projectGroups'][self.projectGroup]['remote']['url'] or \
-       not configuration['projectGroups'][self.projectGroup]['remote']['key'] or \
+    if not configuration['projectGroups'][self.projectGroup]['remote'].get('url') or \
+       not configuration['projectGroups'][self.projectGroup]['remote'].get('key') or \
        'config' not in configuration['projectGroups'][self.projectGroup]['remote'] or \
        'id' not in configuration['projectGroups'][self.projectGroup]['remote']['config']:
       return
@@ -161,6 +163,9 @@ class Pasta2Elab:
 
     Returns:
       list: list of merge cases
+
+    Raises:
+      PermissionError: the project group on the server cannot be changed, nothing was synchronized
     """
     def updateEntryLocal(i:Node, mode:str, callback:Callable[[ElabFTWApi,str,int],str]=cliCallback,
                          idx:int=-1, count:int=-1) -> tuple[str,int]:
@@ -182,21 +187,19 @@ class Pasta2Elab:
     if hasattr(self,'api') and self.api.url:                               #only when you are connected to web
       report = []
       if progressCallback is not None:
-        progressCallback('text', '### Start syncing with eLabFTW server\n#### Set up sync\nStart...')
-      if not self.syncDocTypes():                                                      # sync categories ~1sec
-        message = (f'Cannot write to the project group {self.elabProjGroupID} on the server: it is archived '
-                   'or you do not have write access. Ask your admin.')
-        logging.error(message)
-        if progressCallback is not None:
-          progressCallback('append', f'\n\n**Error:** {message}')
-        return []
+        progressCallback('text', '### Start syncing with ElabFTW server\n#### Set up sync\nStart...')
+      if not self.syncDocTypes():
+        raise PermissionError(f'Cannot write to the storage block {self.elabProjGroupID} on the server: it is '
+                              'archived or you do not have write access. Ask your admin.')
       self.createIdDict()
       if progressCallback is not None:
         progressCallback('append', 'Done\n#### Sync each item\nStart...')
       for projID in self.backend.db.getView('viewDocType/x0')['id'].values:
-        projHierarchy, _ = self.backend.db.getHierarchy(projID)
+        projHierarchy, _ = self.backend.db.getHierarchy(projID, allItems=True)
         count = len(list(PreOrderIter(projHierarchy)))
         report += [updateEntryLocal(i, mode, callback, idx, count) for idx, i in enumerate(PreOrderIter(projHierarchy))]
+      unassigned = list(self.docID2elabID.keys() - {i[0] for i in report})             # items without project
+      report += [updateEntryLocal(Node(i, id=i), mode, callback, idx, len(unassigned)) for idx, i in enumerate(unassigned)]
       if progressCallback is not None:
         progressCallback('append', 'Done\n#### Sync missing items\nStart...')
       report += self.syncMissingEntries(mode, callback, progressCallback)
@@ -212,19 +215,11 @@ class Pasta2Elab:
 
 
   def syncDocTypes(self) -> bool:
-    """ Synchronize document types between client and server
-    - save data hierarchy to the project group on the server; local data hierarchy always wins
+    """ Save data hierarchy to the project group on the server; local data hierarchy always wins
 
     Returns:
       bool: success; fails if the project group is archived or not writable
     """
-    docTypesElab  = {i['title']:i['id'] for i in self.api.readEntry('items_types')}
-    docTypesPasta = {i.capitalize() for i in self.backend.db.dataHierarchy('','') if not i.startswith('x')} | \
-                    {'Default','Folder','Project','ProjectGroup'}
-    missingDocTypes = docTypesPasta.difference({'Measurement'}|docTypesElab.keys())
-    for docType in missingDocTypes:                            # do not create measurements, use 'experiments'
-      self.api.touchEntry('items_types', {'title': docType})
-    # sync data-hierarchy
     self.backend.db.cursor.execute(f"SELECT {', '.join(DOC_TYPES)} FROM docTypes")
     docTypes = [dict(zip(DOC_TYPES, row)) for row in self.backend.db.cursor.fetchall()]
     schema = []
@@ -246,33 +241,32 @@ class Pasta2Elab:
     configRemote = self.backend.configuration['projectGroups'][self.projectGroup]['remote']['config']
     # set default read/write access rules
     self.readWriteAccess =  {'canwrite':configRemote['canWrite'], 'canread':configRemote['canRead']}
-    elabTypes = {i['title'].lower():i['id'] for i in self.api.readEntry('items_types')}  |  {'measurement':-1}
-    elabTypes |= {'x0':elabTypes.pop('project'), 'x1':elabTypes.pop('folder'), '-':elabTypes.pop('default')}
-    def getNewEntry(elabType:str) -> int:
-      """Create a remote eLabFTW entry and link it to the current project group
+    def getNewEntry(docID:str, isMeasurement:bool) -> int:
+      """Create a remote ElabFTW entry, link it to the current project group, and save its ID immediately
       Args:
-        elabType (str): eLabFTW category used to choose an item or experiment entry
+        docID (str): local document ID
+        isMeasurement (bool): measurements become experiments, all others resources
       Returns:
         int: ID assigned to the newly created remote entry
       """
-      urlSuffix = 'items'                  if int(elabType)>0 else 'experiments'
-      content   = {'category_id':elabType} | self.readWriteAccess
-      elabID    = self.api.touchEntry(urlSuffix, content)
+      urlSuffix = 'experiments' if isMeasurement else 'items'
+      elabID    = self.api.touchEntry(urlSuffix, self.readWriteAccess)
       self.api.createLink(urlSuffix, elabID, 'items', self.elabProjGroupID)
       self.elabProjectGroupData = {}
+      self.backend.db.cursor.execute('UPDATE main SET externalId=? WHERE id=?', (elabID, docID))
+      self.backend.db.connection.commit()                 # save now: a later crash must not orphan this entry
       return elabID
     self.backend.db.cursor.execute('SELECT id, type, externalId FROM main')
-    self.docID2elabID = {i[0]:((i[2],i[1].split('/')[0]=='measurement') if i[2] else (getNewEntry(elabTypes[i[1].split('/')[0]]),i[1].split('/')[0]=='measurement'))
-                    for i in self.backend.db.cursor.fetchall()}
-    # save to sqlite
-    self.backend.db.cursor.executemany('UPDATE main SET id=?, externalId=? WHERE id=?', [(k,v[0],k) for k, v in self.docID2elabID.items()])
-    self.backend.db.connection.commit()
+    self.docID2elabID = {}
+    for docID, docType, externalId in self.backend.db.cursor.fetchall():
+      isMeasurement = docType.split('/')[0]=='measurement'
+      self.docID2elabID[docID] = (externalId or getNewEntry(docID, isMeasurement), isMeasurement)
     return
 
 
   def updateEntry(self, node:Node, mode:str, callback:Callable[[ElabFTWApi,str,int],str]=cliCallback,
                   progressCallback:Callable[...,None]|None=None) -> tuple[str,int]:
-    """ update an entry in elabFTW: all the logic goes here
+    """ update an entry in ElabFTW: all the logic goes here
         - myDesktop: sends content and the date when upload is made; if there is a change in modified time; the change is for real
         - server: gets document; if there is a difference between metadata.json and content: it was changed for real
         - other desktops changes: as before; my desktop **cannot differentiate myChanges vs other desktop changes**
@@ -322,7 +316,8 @@ class Pasta2Elab:
             flagNothingChanged = False
             break
         elif isinstance(v, list):
-          if set(v) != {i for i in docClient[k] if not re.match(r'^_\d$', i)}:
+          other = [i for i in docClient[k] if not (isinstance(i, str) and re.match(r'^_\d$', i))]
+          if (set(v) != set(other)) if all(isinstance(i, str) for i in v+other) else v != other:
             flagNothingChanged = False
             break
         elif v != docClient[k]:
@@ -353,7 +348,8 @@ class Pasta2Elab:
           flagServerChange = True
           docOther[k] = docServer[k]
       elif isinstance(v, list):
-        if set(v) != {i for i in docOther[k] if not re.match(r'^_\d$', i)}:
+        other = [i for i in docOther[k] if not (isinstance(i, str) and re.match(r'^_\d$', i))]
+        if (set(v) != set(other)) if all(isinstance(i, str) for i in v+other) else v != other:
           flagServerChange = True
           docOther[k] = docServer[k]
     if flagServerChange:
@@ -402,9 +398,9 @@ class Pasta2Elab:
       flagUpdateServer = True
       flagUpdateClient = False
       docMerged = copy.deepcopy(docClient)
+    #  - Case 6 and 7: only the side changed that this mode does not read
     if mergeCase<=0:
-      logging.error('No merge case set! %s', mode, exc_info=True)
-      return node.id, -1
+      return node.id, 6 if mode.startswith('s') else 7
 
     docMerged['dateSync'] = datetime.now().isoformat()
     # update client
@@ -495,7 +491,7 @@ class Pasta2Elab:
               logging.error('Could not re-link %s/%s to project group %s.', entryType, idx, self.elabProjGroupID,
                             exc_info=True)
           else:
-            logging.error('Local reference missing in elabFTW %s/%s. Clearing local externalId.', entryType, idx)
+            logging.error('Local reference missing in ElabFTW %s/%s. Clearing local externalId.', entryType, idx)
             self.backend.db.cursor.execute('UPDATE main SET externalId=? WHERE externalId=?', ['', str(idx)])
             self.backend.db.connection.commit()
       if diff := inELAB[entryType].difference(inPasta[entryType]):
@@ -546,16 +542,19 @@ class Pasta2Elab:
 
 
   def elab2doc(self,elab:dict[str,Any]) -> tuple[dict[str,Any], list[Any]]:
-    """ Convert an elabFTW dict-html entry into a PASTA doc
+    """ Convert an ElabFTW dict-html entry into a PASTA doc
 
     Args:
-      elab (dict): elabFTW entry
+      elab (dict): ElabFTW entry
 
     Returns:
       dict: PASTA doc
     """
     # print(json.dumps(elab, indent=2))
     comment = html2markdown(elab.get('body','')).strip()
+    delimiter = 'DO NOT CHANGE THIS DELIMITER between content (top) and comment (bottom)'
+    if delimiter in comment:                                           # content comes from file, keep comment
+      comment = comment.split(delimiter)[-1].lstrip('*_').strip()
     # User is not allowed to change dates: ignore these dates from the server
     tags = [] if elab.get('tags','') is None else elab.get('tags','').split('|')
     doc = {'name': elab.get('title',''), 'tags':tags, 'comment':comment}
@@ -567,13 +566,13 @@ class Pasta2Elab:
 
 
   def doc2elab(self, doc:dict[str,Any]) -> tuple[dict[str,Any], str]:
-    """ Convert a PASTA doc into an elabFTW dict-html entry
+    """ Convert a PASTA doc into an ElabFTW dict-html entry
 
     Args:
       doc (dict): PASTA doc
 
     Returns:
-      dict: elabFTW entry
+      dict: ElabFTW entry
     """
     if not doc:
       raise ValueError('Cannot convert or process an empty item')
@@ -589,9 +588,11 @@ class Pasta2Elab:
     tags       =doc.pop('tags')
     ratings    = [i[1] for i in tags if i.startswith('_')]
     tags       = [i for i in tags if not re.match(r'^_\d$', i)]
-    doc        = {k:v for k,v in doc.items() if k not in {'id','user','client','externalId','type','gui','branch','dataHash','extractorHash','qrCodes'}}
+    itemType   = [{'x0':'project', 'x1':'folder'}.get(doc['type'][0], doc['type'][0])] + doc['type'][1:]
+    doc        = {k:v for k,v in doc.items() if k not in {'id','user','client','externalId','type','gui','branch','dataHash','extractorHash','qrCodes','_attachments'}}
     metadata = {'metaVendor': doc.pop('metaVendor') if 'metaVendor' in doc else {}}
     metadata['metaUser']    = doc.pop('metaUser')   if 'metaUser' in doc else {}
+    metadata['extra_fields']= {'itemType': {'type':'text', 'value':'/'.join(itemType)}}
     if doc:
       doc.pop('dateSync')
       metadata |= {'__':doc}

@@ -2,6 +2,7 @@
 """TEST using the FULL set of python-requirements: create the default example that all installations create and verify it thoroughly """
 import logging
 import unittest
+from pathlib import Path
 from pasta_eln.backend_worker.backend import Backend
 from pasta_eln.configuration_file import getConfiguration
 from pasta_eln.installation_tools import exampleData
@@ -32,6 +33,8 @@ class TestStringMethods(unittest.TestCase):
     # Intended: ``research`` is the temporary, hard-coded test project-group label
     # force=True intentionally replaces that group's storage; it must be configured as
     # disposable test data for this checkout
+    configuration, _ = getConfiguration()  # remove DB first: an outdated one makes exampleData() fail
+    (Path(configuration['projectGroups']['research']['local']['path'])/'pastaELN.db').unlink(missing_ok=True)
     exampleData(True, None, 'research', '')
     self.be = Backend('research')
     output = self.be.output('x0')
@@ -53,7 +56,7 @@ class TestStringMethods(unittest.TestCase):
     story.odt | -/binary
     simple.png | measurement/image
     example.tif | -/image
-    https://www.fz-juelich.de/en/ibg/ibg-1/images/research_groups/general/fz-juelich-logo/@@images/image-261-9d3b36703de5ad2157c50aa585e7d2bf.jpeg | measurement/image
+    https://raw.githubusercontent.com/PASTA-ELN/pasta-eln/main/pasta_eln/Resources/Icons/pasta512.png | measurement/image
     simple.csv | measurement/csv/linesAndDots
   procedure.md | workflow/procedure/markdown
   workplan.py | workflow/workplan
@@ -85,7 +88,7 @@ class TestStringMethods(unittest.TestCase):
     self.assertEqual(attachments[0]['candidates'][0]['name'], 'Sensor')
 
     output = self.be.output('measurement')
-    self.assertIn('https://www.fz-juelich.de/en/ibg/ibg-... | _3   | - Remote image from samplelib. Used f... |            measurement/image | Y     |        ', output)
+    self.assertIn('https://raw.githubusercontent.com/PAS... | _3   | - Remote image from samplelib. Used f... |            measurement/image | Y     |        ', output)
     self.assertIn('simple.csv |      | # These .csv files use the simple con... | measurement/csv/linesAndDots | Y     |        |                    | m-', output)
     self.assertIn('simple.png |      | # File with two locations', output)
     self.assertIn('- The sam... |            measurement/image | Y     |        |                    | m-', output)

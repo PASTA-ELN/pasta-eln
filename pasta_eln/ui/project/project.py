@@ -5,6 +5,7 @@ import os
 from enum import Enum
 from typing import Any
 from anytree import Node, PreOrderIter
+from anytree.search import findall_by_attr
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, Qt, Slot
 from PySide6.QtGui import QAction, QResizeEvent, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QTextEdit, QVBoxLayout, QWidget
@@ -12,7 +13,6 @@ from ...addons import callAddOn
 from ...backend_worker.worker import Task
 from ...constants import DO_NOT_RENDER
 from ...text_tools.handle_dictionaries import doc2markdown
-from ...text_tools.string_changes import createDirName
 from ..details.context import DetailContext, DetailOrigin
 from ..form.form import Form
 from ..gui_actions import action
@@ -36,6 +36,7 @@ class Project(Widget):
     self.comm.changeProject.connect(self.change)
     self.comm.changeDetails.connect(self.onDetailsChanged)
     self.comm.backendThread.worker.beSendHierarchy.connect(self.onGetData)
+    self.comm.backendThread.worker.beSendDoc.connect(self.onGetDoc)
     self.hierarchy = Node('__none__')
     self.docProj:dict[str,Any] = {}
     self.projID = ''
@@ -48,10 +49,11 @@ class Project(Widget):
     self.tree :TreeView | None             = None
     self.model:QStandardItemModel | None   = None
     self._modelItemChangedConnected        = False
+    self.isDropping                        = False                 # only a drop moves items, not e.g. folding
     self.allDetails:QTextEdit | None       = None
     self.actHideDetail                     = QAction()
     self.actionFoldAll                     = QAction()
-    self.showDetailsAll                    = self.comm.configuration['uiState']['showDetailsAll']
+    self.showDetailsAll                    = False             # if all items of this project are in full view
     self.btnAddSubfolder:Button | None     = None
     self.btnMore:        Button | None     = None
     self.btnVisibility:  Button | None     = None
@@ -72,6 +74,17 @@ class Project(Widget):
       self.docProj = doc
     self.hierarchy = hierarchy
     self.paint()
+
+
+  @Slot(dict)
+  def onGetDoc(self, doc:dict[str,Any]) -> None:
+    """Keep the names in the hierarchy up-to-date, e.g. after a folder was renamed; the tree updates itself
+
+    Args:
+      doc (dict): document sent by backend
+    """
+    for node in findall_by_attr(self.hierarchy, doc.get('id'), name='id'):
+      node.name = doc['name']
 
 
   @Slot(str, str)
@@ -164,6 +177,7 @@ class Project(Widget):
     visibilityMenu = QMenu(self)
     self.actHideDetail = action('Compact project header',self, [Command.SHOW_PROJ_DETAILS],visibilityMenu)
     menuTextItems = 'Hide hidden items' if self.showAll else 'Show hidden items'
+    self.showDetailsAll = all(node.gui[0] for node in self.hierarchy.descendants)
     minimizeItems = 'Compact view' if self.showDetailsAll else 'Full view'
     action( menuTextItems,    self, [Command.HIDE_SHOW_ITEMS],  visibilityMenu)
     action( menuTextHidden,   self, [Command.HIDE],             visibilityMenu)
@@ -219,9 +233,11 @@ class Project(Widget):
     """
     commandType = command if isinstance(command, Command) else command[0]
     payload = [] if isinstance(command, Command) else command[1:]
-    if commandType is Command.IMPORT_FILES:
+    if commandType is Command.ADD_FILES:
+      # alternative to file-manager use+scan and to drag-and-drop: user selects files and they are then insert
       folders = [node for node in PreOrderIter(self.hierarchy) if node.docType[0].startswith('x')]
       labels = ['/'.join(node.name for node in (*node.ancestors, node)) for node in folders]
+      labels = [f'{label}   ({node.fPath})' if labels.count(label)>1 else label for label, node in zip(labels, folders)]
       selectedFolder = self.projID                                             # use project id as the default
       # if the user has selected another folder, use that as default
       if self.tree is not None and self.tree.currentIndex().isValid():
@@ -229,7 +245,7 @@ class Project(Widget):
         if item is not None and item.data()['docType'][0].startswith('x'):
           selectedFolder = item.data()['hierStack'].split('/')[-1]
       current = next((index for index, node in enumerate(folders) if node.id == selectedFolder), 0)
-      label, accepted = QInputDialog.getItem(self, 'Import files', 'Destination folder', labels, current, False)
+      label, accepted = QInputDialog.getItem(self, 'Add files', 'Copy files into folder', labels, current, False)
       if accepted:
         folder = folders[labels.index(label)]
         self.comm.uiRequestTask.emit(Task.DROP_EXTERNAL,
@@ -237,17 +253,11 @@ class Project(Widget):
     elif commandType is Command.EDIT:
       self.comm.formDoc.emit({'id':self.docProj['id']})
       self.change(self.projID,'')
-      #collect information and then change
-      oldPath = self.comm.basePath/self.docProj['branch'][0]['path']
-      if oldPath.is_dir():
-        newPath = self.comm.basePath/createDirName(self.docProj, 0, self.comm.basePath)
-        if oldPath != newPath:
-          oldPath.rename(newPath)
       self.comm.changeSidebar.emit('redraw')
     elif commandType is Command.SHOW_IN_DETAILS:
       self.comm.changeDetails.emit(DetailContext(self.projID, origin=DetailOrigin.PROJECT))
     elif commandType is Command.SCAN:
-      self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.projID})
+      self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.projID, 'folderID':self.projID})
       self.comm.changeProject.emit(self.projID,'')
     elif commandType is Command.SHOW_PROJ_DETAILS:
       self.comm.saveUIState(showProjectDetails=not self.comm.configuration['uiState']['showProjectDetails'])
@@ -282,7 +292,6 @@ class Project(Widget):
           recursiveRowIteration(subIndex)
       recursiveRowIteration(self.tree.model().index(-1,0))
       self.showDetailsAll = not self.showDetailsAll
-      self.comm.saveUIState(showDetailsAll=self.showDetailsAll)
       self.actionFoldAll.setText('Compact view' if self.showDetailsAll else 'Full view')
     elif commandType is Command.HIDE_SHOW_ITEMS:
       self.showAll = not self.showAll
@@ -324,7 +333,7 @@ class Project(Widget):
     form = Form(self.comm, {'id':doc['id']})
     if form.exec() == 0 and 'id' in form.doc:                         # no id: user saved via 'Duplicate item'
       self.comm.uiRequestTask.emit(Task.DELETE_DOC, {'docID':doc['id'], 'stack':''})
-      self.comm.uiRequestHierarchy.emit(self.projID, self.showAll)
+    self.comm.uiRequestHierarchy.emit(self.projID, self.showAll)      # folder has its name now or was deleted
     return
 
 
@@ -475,8 +484,9 @@ class Project(Widget):
       item (QStandardItem): item changed, new location
     """
     meta = item.data(self.metaRole)
-    if not isinstance(meta, dict):
+    if not self.isDropping or not isinstance(meta, dict):
       return
+    self.isDropping = False                                         # first change of a drop is the moved item
     # gather old information
     stackOld = meta['hierStack'].split('/')[:-1]
     docID    = meta['hierStack'].split('/')[-1]
@@ -491,14 +501,13 @@ class Project(Widget):
       stackNew.append(docIDj)
     stackNew = [self.projID] + stackNew[::-1]                                      #add project id and reverse
     childNew = item.row()
-    # compare
     logging.debug('Change project: docID %s | old stack %s child %i | new stack %s child %i'\
                   , docID, str(stackOld), childOld, str(stackNew), childNew)
-    if stackOld==stackNew and childOld==childNew:                                #nothing changed, just redraw
-      return
     self.comm.uiRequestTask.emit(Task.MOVE_LEAVES, {'docID':docID, 'stackOld':stackOld, 'stackNew':stackNew,
-                                                    'childOld':childOld, 'childNew':childNew})
-    item.setData(item.data() | {'hierStack': '/'.join(stackNew+[docID]), 'childNum':childNew})
+                                                    'childOld':childOld, 'childNew':childNew, 'showAll':self.showAll,
+                                                    'fileName':meta['fPath'].split('/')[-1]})
+    self.docIDHighlight = docID
+    self.comm.uiRequestHierarchy.emit(self.projID, self.showAll)# locations of this item and its children are new
     return
 
 
@@ -542,4 +551,4 @@ class Command(Enum):
   SHOW_DETAILS      = 7
   ADD_CHILD         = 8
   ADD_ON            = 10
-  IMPORT_FILES      = 11
+  ADD_FILES         = 11

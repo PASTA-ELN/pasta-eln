@@ -5,6 +5,7 @@
 # mypy
 mypy==2.4.1
 mypy_extensions==1.2.0
+openai==3.69.1  # optional for lab companion: mypy needs its types
 pathspec==1.1.1
 typing_extensions==4.16.0
 types-requests==2.33.0.20261030

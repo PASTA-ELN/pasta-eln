@@ -126,7 +126,7 @@ def configuration(command:str, pathData:str) -> str:
 def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=None, projectGroup:str='research',
                 outputFormat:str='print') -> str:
   '''
-  Create example data after installation
+  Create example project; an existing example project is removed first, as 'Remove project' does
 
   Args:
     force (bool): force creation by removing content before creation
@@ -160,8 +160,11 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
     callbackPercent(2)
   ### CREATE PROJECTS AND SHOW
   outputString(outputFormat,'h2','CREATE EXAMPLE PROJECT AND SHOW')
-  backend.addData('x0', {'name': 'PASTAs Example Project', '.objective': 'Test if everything is working as intended.',
-                         '.status': 'active', 'comment': 'Can be used as reference or deleted', 'tags':['Important']})
+  dfProj = backend.db.getView('viewDocType/x0All')
+  for docID in dfProj[dfProj['name']=='PASTAs Example Project']['id']:          # replace the previous example
+    backend.removeItem(docID)
+  projID1 = backend.addData('x0', {'name': 'PASTAs Example Project', '.objective': 'Test if everything is working as intended.',
+                         '.status': 'active', 'comment': 'Can be used as reference or deleted', 'tags':['Important']})['id']
   if callbackPercent is not None:
     callbackPercent(3)
   outputString(outputFormat,'info', backend.output('x0'))
@@ -171,8 +174,6 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
 
   ### TEST PROJECT PLANING
   outputString(outputFormat,'h2','TEST PROJECT PLANING')
-  dfProj  = backend.db.getView('viewDocType/x0')
-  projID1 = list(dfProj['id'])[0]
   if callbackPercent is not None:
     callbackPercent(5)
   backend.changeHierarchy(projID1)
@@ -215,16 +216,15 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
   outputString(outputFormat,'h2','TEST WORKFLOWS')
   sopDir = backend.basePath/'CommonFiles'
   os.makedirs(sopDir, exist_ok=True)
-  with open(sopDir/'Example_SOP.md','w', encoding='utf-8') as fOut:
-    fOut.write('# Put sample in instrument\n# Do something\nDo not forget to\n- not do anything wrong\n- **USE BOLD LETTERS**\n')
+  if not (sopDir/'Example_SOP.md').is_file():                                        # keep the user's changes
+    (sopDir/'Example_SOP.md').write_text('# Put sample in instrument\n# Do something\nDo not forget to\n'
+                                         '- not do anything wrong\n- **USE BOLD LETTERS**\n', encoding='utf-8')
   if callbackPercent is not None:
     callbackPercent(13)
-  backend.addData('workflow/procedure', {'name': 'CommonFiles/Example_SOP.md', 'tags':['v1']})
+  procedureID = backend.addData('workflow/procedure', {'name': 'CommonFiles/Example_SOP.md', 'tags':['v1']})['id']
   if callbackPercent is not None:
     callbackPercent(14)
   outputString(outputFormat,'info',backend.output('workflow'))
-  df = backend.db.getView('viewDocType/workflow/procedure')
-  procedureID = df[df['name']=='Example_SOP.md']['id'].values[0]
   if callbackPercent is not None:
     callbackPercent(15)
   dataDirName2 = backend.basePath/backend.cwd
@@ -258,11 +258,8 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
 
   ### ADD DEVICES AND THEIR ATTACHMENTS
   outputString(outputFormat,'h2','ADD DEVICES AND ATTACHMENTS')
-  backend.addData('device', {'name': 'Big instrument', '.vendor':'Company A', '.model':'ABC-123', 'comment':'Instrument onto which attachments can be added'})
-  backend.addData('device/extension', {'name': 'Sensor', '.vendor':'Company B', '.model':'org.comp.98765', 'comment':'Attachment that increases functionality of big instrument'})
-  df = backend.db.getView('viewDocType/device')
-  idDevice = df[df['name']=='Big instrument']['id'].values[0]
-  idSensor = df[df['name']=='Sensor']['id'].values[0]
+  idDevice = backend.addData('device', {'name': 'Big instrument', '.vendor':'Company A', '.model':'ABC-123', 'comment':'Instrument onto which attachments can be added'})['id']
+  idSensor = backend.addData('device/extension', {'name': 'Sensor', '.vendor':'Company B', '.model':'org.comp.98765', 'comment':'Attachment that increases functionality of big instrument'})['id']
   backend.db.initAttachment(idDevice, 'Right side of instrument', 'device/extension')
   backend.db.addAttachment(idDevice, 'Right side of instrument',
          {'date':datetime.now().isoformat(),'remark':'Worked well','docID':idSensor,'user':'nobody'})
@@ -292,7 +289,7 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
 
   backend.addData('measurement', {
     #'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a4/Misc_pollen.jpg/315px-Misc_pollen.jpg',\
-    'name'   :'https://www.fz-juelich.de/en/ibg/ibg-1/images/research_groups/general/fz-juelich-logo/@@images/image-261-9d3b36703de5ad2157c50aa585e7d2bf.jpeg',\
+    'name'   :'https://raw.githubusercontent.com/PASTA-ELN/pasta-eln/main/pasta_eln/Resources/Icons/pasta512.png',\
     'comment':'- Remote image from samplelib. Used for testing and reference\n- This item links to a procedure that was used for its creation.'
               '\n- One can link to samples, etc. to create complex metadata\n- This item also has a rating', 'tags':['_3'],
     '.workflow/procedure':procedureID })
@@ -309,17 +306,17 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
   logging.info('Finished copy files 2')
   backend.scanProject(None, projID1)
   logging.info('Finished scan tree 2')
-  df = backend.db.getView('viewDocType/measurement')
+  df = backend.db.getView('viewDocType/measurement', startKey=projID1)
   docID = df[df['name']=='simple.png']['id'].values[0]
   doc   = backend.db.getDoc(docID)
-  doc['comment'] = '# File with two locations\n - The same file can be located in different locations across different projects within one project group.'\
+  doc['comment'] = doc['comment'] or '# File with two locations\n - The same file can be located in different locations across different projects within one project group.'\
                    '\n - Since it is the same file, they share the same metadata: same comment, same tags, ...'\
                    '\n# These .png files use the data-science concept of schemata and ontology\n - The files have a agreed upon name and a custom convenience name (i.e. in german or french)'\
                    '\n - The also have a PID / PURL to an ontology node.\n - Units are also supported, obviously.'
   backend.editData(doc)
   docID = df[df['name']=='simple.csv']['id'].values[0]
   doc   = backend.db.getDoc(docID)
-  doc['comment'] = '# These .csv files use the simple concept of units for metadata entries'
+  doc['comment'] = doc['comment'] or '# These .csv files use the simple concept of units for metadata entries'
   backend.editData(doc)
   outputString(outputFormat,'info',backend.output('measurement'))
 
@@ -333,21 +330,28 @@ def exampleData(force:bool=False, callbackPercent:Callable[[int],None] | None=No
   return 'Finished checking database'
 
 
-def createShortcut() -> None:
+def createShortcut() -> list[str]:
   """
   Create alias and shortcut icon depending on operating system
+
+  Returns:
+    list[str]: places where the shortcut was created
   """
   logging.info('Create shortcut starting')
+  places:list[str] = []
   if platform.system()=='Linux':
     content ='[Desktop Entry]\nName=PASTA-ELN\nComment=PASTA-ELN electronic lab notebook\n'
     if sys.prefix==sys.base_prefix:                                       #normal installation into user-space
       content+='Exec=pastaELN\n'
     else:                                                               #installation in a virtual environment
       logging.info('In virtual environment, create an alias')
-      with open(Path.home()/'.bashrc','a', encoding='utf-8') as fOut:
-        alias = f"alias pastaELN='{sys.prefix}/bin/python3 -m pasta_eln.gui'"
-        logging.info(alias)
-        fOut.write(f'{alias}\n')
+      alias = f"alias pastaELN='{sys.prefix}/bin/python3 -m pasta_eln.gui'"
+      logging.info(alias)
+      with open(Path.home()/'.bashrc','a+', encoding='utf-8') as fOut:
+        fOut.seek(0)
+        aliases = [line for line in fOut.read().splitlines() if line.startswith('alias pastaELN=')]
+        if aliases[-1:] != [alias]:                                         # the last alias is the active one
+          fOut.write(f'{alias}\n')
       content += f'Exec={sys.prefix}/bin/python3 -m pasta_eln.gui\n'
     content+='Icon='+ (Path(__file__).parent/'Resources'/'Icons'/'favicon64.png').as_posix() + '\n'
     content+='Terminal=false\nType=Application\nCategories=Science;Application;\n'
@@ -357,12 +361,16 @@ def createShortcut() -> None:
         fOut.write(content)
         os.system(f'gio set {linkString} metadata::trusted true')                          #for ubuntu systems
         os.chmod(Path.home()/'Desktop'/'pastaELN.desktop', 0o775)
+      places.append('desktop')
     except Exception:
       logging.exception('Could not create desktop shortcut')
     try:
-      with open(Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop','w', encoding='utf-8') as fOut:
+      menuPath = Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop'
+      menuPath.parent.mkdir(parents=True, exist_ok=True)
+      with open(menuPath,'w', encoding='utf-8') as fOut:
         fOut.write(content)
-        os.chmod(Path.home()/'.local'/'share'/'applications'/'pastaELN.desktop', 0o777)
+        os.chmod(menuPath, 0o777)
+      places.append('application menu')
     except Exception:
       logging.exception('Could not create application menu entry')
   elif platform.system()=='Windows':
@@ -385,8 +393,9 @@ def createShortcut() -> None:
     shortcut.WorkingDirectory = str(Path.home())
     shortcut.IconLocation = str(Path(__file__).parent/'Resources'/'Icons'/'favicon64.ico')
     shortcut.save()
+    places.append('desktop')
   logging.info('Create shortcut end')
-  return
+  return places
 
 ##############
 # Main method for testing and installation without GUI
@@ -419,7 +428,7 @@ def main() -> None:
   print('Add "shortcut" argument to create a desktop shortcut.')
   if len(sys.argv)>1 and 'shortcut' in sys.argv:
     print('---- Create Shortcut ----')
-    createShortcut()
+    print('created in           :', ', '.join(createShortcut()) or 'could not be created')
 
   logging.info('End PASTA Install')
   return
@@ -472,10 +481,7 @@ def testDataFolder(basePath:Path) -> list[str]:
 
 def hardRestart() -> None:
   """Restart the installed or development application"""
-  try:
-    os.execv('pastaELN', [''])
-  except OSError:                                                                 # not installed: development
-    os.execv(sys.executable, [sys.executable, '-m', 'pasta_eln.gui'])
+  os.execv(sys.executable, [sys.executable, '-m', 'pasta_eln.gui'])
 
 
 # called by python3 -m pasta_eln.installTools

@@ -12,16 +12,16 @@ from PySide6.QtCore import QSize, Qt, QTimer, Slot
 from PySide6.QtGui import QKeyEvent, QRegularExpressionValidator
 from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLayout, QLineEdit,
                                QMenu, QMessageBox, QScrollArea, QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget)
-from ...addons import callAddOn, waitForBackend
+from ...addons import callAddOn
 from ...backend_worker.sqlite import MAIN_ORDER
 from ...backend_worker.worker import Task
 from ...constants import SQLiteTranslationDict, minimalDocInForm
-from ...text_tools.string_changes import createDirName, isDocID, markdownEqualizer
+from ...text_tools.string_changes import createDirName, markdownEqualizer
 from .._context_menu import CommandMenu, executeContextMenu, initContextMenu
 from ..gui_actions import action
 from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button, ButtonStyle, Label, image, shortcut
-from ..message_dialog import MessageDialog, showMessage
+from ..message_dialog import showMessage
 from .flow_layout import FlowLayout
 from .form_section import FormSection
 from .text_editor import TextEditor
@@ -71,7 +71,7 @@ class Form(QDialog):
 
     # GUI elements
     if self.flagNewDoc:
-      self.setWindowTitle('Create new item')
+      self.setWindowTitle('Add item')
     else:
       self.setWindowTitle('Edit item')
     self.setMinimumSize(QSize(800, 600))
@@ -97,8 +97,8 @@ class Form(QDialog):
     action('Add key-value pair', self, Command.FORM_ADD_KV, moreMenu)
     action('Show advanced fields', self, Command.SHOW_ADVANCED, moreMenu)
     if not self.flagNewDoc:                                                                  #existing dataset
-      action('Show all fields', self, Command.FORM_SHOW_DOC, moreMenu)
-      action('Duplicate item', self, Command.FORM_SAVE_DUPL, moreMenu)
+      self.duplicateAction = action('Duplicate item', self, Command.FORM_SAVE_DUPL, moreMenu)
+      self.duplicateAction.setVisible(False)                                             # until item is known
     self.cancelBtn = Button('Cancel', self, Command.FORM_CANCEL, buttonLineL, tooltip='Discard changes')
     self.saveBtn = Button('Save', self, Command.FORM_SAVE, buttonLineL, tooltip='Save changes',
                           style=ButtonStyle.HIGHLIGHTED)
@@ -119,7 +119,6 @@ class Form(QDialog):
     self.keyValueLabel                        = QLabel()
     self.projectComboBox                      = QComboBox()
     self.skipKeys  = ['image','metaVendor','metaUser','dataHash','extractorHash','._projectID','._ids','.name','.elnIdentifier']
-    self.allHidden                            = False
     self.keyLabels: list[QLineEdit]           = []
     self.values:    list[QLineEdit]           = []
     self.imageL:QLayout|None                  = None
@@ -130,10 +129,11 @@ class Form(QDialog):
     self.docTypeComboBox                      = QComboBox()
     self.checkThreadTimer                     = QTimer(self)
     self.tagsAllList: list[str] = []
-    self.comboBoxDocTypeList:dict[str, list[tuple[QComboBox,str]]] = {}    # docType: comboBoxes linking to it
+    self.comboBoxDocTypeList:dict[str, list[QComboBox]] = {}               # docType: comboBoxes linking to it
     self.projectTableData:pd.DataFrame|None = None
     self.showAdvanced = False
     self.autosavePath = Path.home()/'.pastaELN.temp'
+    self.unsaved:dict[str,Any] = {}                       # entries to restore when onGetData painted the form
 
     # Request data
     if not self.flagNewDoc:
@@ -150,26 +150,16 @@ class Form(QDialog):
     # setup Autosave, start it and paint form
     if self.autosavePath.is_file():
       content = json.loads(self.autosavePath.read_text(encoding='utf-8'))
-      if self.doc.get('id', '') in content:
+      if (autosaveKey := ' '.join(sorted(self.allDocIDsCopy))) in content:
         ret = QMessageBox.information(self, 'Restore unsaved changes?', 'Unsaved changes were found from a form that '+
                   'closed unexpectedly. Do you want to restore them?\nIf not, they will be removed.',
                 QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                 QMessageBox.StandardButton.Yes)
         if ret==QMessageBox.StandardButton.Yes:
-          subContent = content[self.doc.get('id', '')]
-          for key in subContent.keys():
-            if (idx := next((i for i, (k,_) in enumerate(self.allUserElements) if key==k), None)) is None:
-              continue
-            elementName = f'key_{idx}'
-            if key in ('comment', 'content'):
-              getattr(self, f'textEdit_{key}').setPlainText(subContent[key])
-            elif key == 'tags':
-              self.doc[key] = subContent[key]
-              self.updateTagsBar()
-            elif isinstance(getattr(self, elementName), QLineEdit):
-              getattr(self, elementName).setText(subContent[key])
-            # skip QCombobox items since cannot be sure that next from has them and they are easy to recreate
-        del content[self.doc.get('id', '')]
+          self.unsaved = content[autosaveKey]
+          if not self.allDocIDs:                                        # else: restored once the data arrived
+            self.restoreEntries(self.unsaved)
+        del content[autosaveKey]
       self.autosavePath.write_text(json.dumps(content, ensure_ascii=False), encoding='utf-8')
     self.checkThreadTimer.setInterval(1*60*1000)                                                       # 1 min
     self.checkThreadTimer.timeout.connect(self.autosave)
@@ -185,26 +175,28 @@ class Form(QDialog):
     Args:
       doc (dict):  document to change / create
     """
-    if not doc:
+    if not doc or doc.get('id') not in self.allDocIDs:                 # ignore docs this form did not request
       return
-    if doc['id'] in self.allDocIDs:
-      self.allDocIDs.remove(doc['id'])
-      if 'id' in self.doc and len(self.doc)==1:             # initialize self.doc with a real doc: not just id
-        self.doc = doc
-      else:
-        intersection = set(self.doc).intersection(set(doc))
-        #remove keys that should not be group edited and build dict
-        intersection = intersection.difference({'branch', 'user', 'client', 'metaVendor', 'dataHash', 'extractorHash', 'id', 'type',
-                           'metaUser', 'rev', 'name', 'dateCreated', 'dateModified', 'image', 'gui', ''})
-        docType = list(self.doc['type'])
-        self.doc = {i:'' for i in intersection}
-        self.doc['tags'] = []
-        self.doc['type'] = docType
-      self.allowProjectChange = self.allowProjectChange and self.doc['type'][0]!='x0'# none of the items can be a project
-      if doc['branch'][0]['path']:
-        self.allowProjectUnassign = False
+    self.allDocIDs.remove(doc['id'])
+    if not self.groupEdit:                                                   # also if data is requested again
+      self.doc = doc
+    else:
+      intersection = set(self.doc).intersection(set(doc))
+      #remove keys that should not be group edited and build dict
+      intersection = intersection.difference({'branch', 'user', 'client', 'metaVendor', 'dataHash', 'extractorHash', 'id', 'type',
+                         'metaUser', 'rev', 'name', 'dateCreated', 'dateModified', 'image', 'gui', ''})
+      docType = list(self.doc['type'])
+      self.doc = {i:'' for i in intersection}
+      self.doc['tags'] = []
+      self.doc['type'] = docType
+    self.allowProjectChange = self.allowProjectChange and self.doc['type'][0]!='x0'# none of the items can be a project
+    if doc['branch'][0]['path']:
+      self.allowProjectUnassign = False
     if len(self.allDocIDs)==0:
       self.paint()
+      self.restoreEntries(self.unsaved)
+      self.unsaved = {}
+      self.setEnabled(True)
 
 
   def _fillProjectComboBox(self, data: pd.DataFrame) -> None:
@@ -213,6 +205,7 @@ class Form(QDialog):
     Args:
       data (pd.DataFrame): Table containing the project names and docIDs to display
     """
+    selected = self.projectComboBox.currentData()                                       # None if first filled
     self.projectComboBox.clear()
     if self.groupEdit:
       self.projectComboBox.addItem('- no change -',    userData='')
@@ -224,6 +217,8 @@ class Form(QDialog):
       proj  = stack[0] if stack else ''
       if iDocID in (self.doc.get('_projectID',''), proj):
         self.projectComboBox.setCurrentIndex(self.projectComboBox.count()-1)
+    if selected is not None and self.projectComboBox.findData(selected) >= 0:
+      self.projectComboBox.setCurrentIndex(self.projectComboBox.findData(selected))
 
 
   @Slot(pd.DataFrame, str)
@@ -239,19 +234,19 @@ class Form(QDialog):
     if docType == '_tags_':
       self.tagsAllList = data['tag'].unique()
       self.updateTagsBar()
-    elif docType == 'x0':
+      return
+    if docType == 'x0':
       self.projectTableData = data
       self._fillProjectComboBox(data)
-    elif docType in self.comboBoxDocTypeList:
-      for iComboBox, value in self.comboBoxDocTypeList[docType]:
-        iComboBox.clear()
-        iComboBox.addItem('- no link -', userData='')
-        for iDocID, iName in data[['id','name']].values.tolist():
-          iComboBox.addItem(iName, userData=iDocID)
-          if iDocID == value:
-            iComboBox.setCurrentIndex(iComboBox.count()-1)
-    else:
-      logging.warning('Unknown docType in onGetTable: %s', docType)
+    for iComboBox in self.comboBoxDocTypeList.get(docType, []):
+      value = iComboBox.currentData()
+      iComboBox.clear()
+      iComboBox.addItem('- no link -', userData='')
+      for iDocID, iName in data[['id','name']].values.tolist():
+        iComboBox.addItem(iName, userData=iDocID)
+      if iComboBox.findData(value) < 0:                                           # linked item does not exist
+        iComboBox.addItem(f'- please select (was: {value}) -', userData=value)
+      iComboBox.setCurrentIndex(iComboBox.findData(value))
 
 
   def paint(self) -> None:
@@ -266,13 +261,16 @@ class Form(QDialog):
         widget.setParent(None)
     self.comboBoxDocTypeList = {}                                                  # reset comboBoxDocTypeList
     self.allUserElements     = []
+    self.keyLabels           = []
+    self.values              = []
     self.doc = copy.deepcopy(minimalDocInForm) | self.doc
     self.projectComboBox = QComboBox()
     if self.projectTableData is not None:
       self._fillProjectComboBox(self.projectTableData)
     if self.flagNewDoc:
       self.doc['name'] = ''
-    if 'branch' in self.doc:
+    if 'branch' in self.doc:                                                      # same file is the same item
+      self.duplicateAction.setVisible(all(branch['path'] is None for branch in self.doc['branch']))
       visibilityIcon = all(all(branch['show']) for branch in self.doc['branch'])
       self.visibilityText.setText('' if visibilityIcon else 'Hidden')
 
@@ -310,8 +308,8 @@ class Form(QDialog):
       self.splitter.setSizes([1, 1])
 
     # create data hierarchy node: data structure
-    self.dataHierarchyNodeRaw = self.comm.getDataHierarchyNode(self.doc['type'])
-    self.dataHierarchyNode = copy.deepcopy([dict(i) for i in self.dataHierarchyNodeRaw])
+    dataHierarchyNodeRaw = self.comm.getDataHierarchyNode(self.doc['type'])
+    self.dataHierarchyNode = copy.deepcopy([dict(i) for i in dataHierarchyNodeRaw])
     keysDataHierarchy = [f"{i['class']}.{i['name']}" for i in self.dataHierarchyNode]
     keysDocOrg = [[str(x) for x in (f'{k}.{k1}' for k1 in self.doc[k])] if isinstance(self.doc[k], dict) else [f'.{k}']
                for k in self.doc if k not in MAIN_ORDER+['branch','qrCodes','tags']]
@@ -365,6 +363,8 @@ class Form(QDialog):
           self.allUserElements.append(('name','LineEdit'))
           getattr(self, elementName).textChanged.connect(self.updateFilenameIndicator)
           self.updateFilenameIndicator()
+        elif key in self.skipKeys or (key == '.content' and self.groupEdit):            #skip non desired ones
+          continue
         elif key == '.tags':
           self.tagsBarMainW = QWidget()
           tagsBarMainL = QHBoxLayout(self.tagsBarMainW)
@@ -375,7 +375,7 @@ class Form(QDialog):
           self.gradeChoices.setStyleSheet('padding: 3px;')
           self.gradeChoices.setIconSize(QSize(0,0))
           self.gradeChoices.addItems(['none','\u2605','\u2605'*2,'\u2605'*3,'\u2605'*4,'\u2605'*5])
-          gradeTag = [i for i in self.doc['tags'] if i.startswith('_')]
+          gradeTag = [i for i in self.doc['tags'] if re.match(r'^_\d$', i)]
           gradeTagStr = '\u2605'*int(gradeTag[0][1]) if gradeTag else ''
           self.gradeChoices.setCurrentText(gradeTagStr)
           tagsBarMainL.addWidget(self.gradeChoices)
@@ -396,7 +396,8 @@ class Form(QDialog):
           self.otherChoices.setInsertPolicy(QComboBox.InsertPolicy.InsertAtBottom)
           self.otherChoices.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
           tagsBarMainL.addWidget(self.otherChoices)
-          section.formL.addRow(QLabel('Rating & tags:'), self.tagsBarMainW)
+          section.formL.addRow(QLabel('Rating & tags:' + ('\n(replace existing)' if self.groupEdit else '')),
+                               self.tagsBarMainW)
           self.allUserElements.append(('tags',''))
           self.updateTagsBar()
           self.otherChoices.currentIndexChanged.connect(self.addTag)   #connect to slot after painting is done
@@ -412,7 +413,7 @@ class Form(QDialog):
           Button('Preview', self, [Command.PREVIEW, key], labelL, checkable=True)
           projectGroup = self.comm.configuration['projectGroups'][self.comm.projectGroup]
           if 'form' in projectGroup.get('addOns',{}) and projectGroup['addOns']['form']:
-            Button('Auto', self, Command.AUTO_COMMENT, labelL)
+            Button('Auto', self, [Command.AUTO_COMMENT, key], labelL)
           rightSideW = QWidget()
           rightSideW.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
           rightSideL = QVBoxLayout(rightSideW)
@@ -453,8 +454,6 @@ class Form(QDialog):
           rightSideL.addWidget(splittedEditor)
           section.formL.addRow(labelW, rightSideW)
           self.allUserElements.append((key, 'comment'))
-        elif key in self.skipKeys:                                                      #skip non desired ones
-          continue
         elif isinstance(defaultValue, list):                                 #list of items, qrCodes in sample
           if len(defaultValue)>0 and isinstance(defaultValue[0], str):
             setattr(self, elementName, QLineEdit(' '.join(defaultValue)))
@@ -477,22 +476,27 @@ class Form(QDialog):
                      f' [{dataHierarchyItem[0]["unit"]}]' if dataHierarchyItem[0]['unit']!='' else \
                      ''
             label += '' if defaultValue[3] is None or defaultValue[3]=='' else f'&nbsp;<b><a href="{defaultValue[3]}">&uArr;</a></b>'
-          if dataHierarchyItem[0]['list'] or isDocID(value):                                  #choice dropdown
+          if dataHierarchyItem[0]['list']:                                                    #choice dropdown
             setattr(self, elementName, QComboBox())
             if ',' in dataHierarchyItem[0]['list']:                             #dataHierarchy-defined choices
-              getattr(self, elementName).addItems(dataHierarchyItem[0]['list'].split(','))
+              choices = [choice.strip() for choice in dataHierarchyItem[0]['list'].split(',')]
+              if value not in choices:                             # userData is saved, if nothing is selected
+                getattr(self, elementName).addItem('- no change -' if self.groupEdit else f'- please select (was: {value}) -' if value
+                                                   else '- please select -', userData=value)
+              getattr(self, elementName).addItems(choices)
               getattr(self, elementName).setCurrentText(value)
             else:                                                                        #choice among docType
               listDocType = dataHierarchyItem[0]['list'] or dataHierarchyItem[0]['docType']
               if listDocType not in self.comboBoxDocTypeList:                 # request table once per docType
                 self.comboBoxDocTypeList[listDocType] = []
                 self.comm.uiRequestTable.emit(listDocType, '', True)
-              self.comboBoxDocTypeList[listDocType].append((getattr(self, elementName), value))
+              getattr(self, elementName).addItem('', userData=value)                     # until table arrives
+              self.comboBoxDocTypeList[listDocType].append(getattr(self, elementName))
             self.allUserElements.append((key,'ComboBox'))
           else:
             setattr(self, elementName, QLineEdit(value))
             self.allUserElements.append((key,'LineEdit'))
-          if key not in [f"{i['class']}.{i['name']}" for i in self.dataHierarchyNodeRaw]:
+          if key not in [f"{i['class']}.{i['name']}" for i in dataHierarchyNodeRaw]:
             formLabelW = Label(label, 'h3', None, self.formLabelClicked, key)
           else:
             formLabelW = Label(label, 'h3', None)
@@ -531,8 +535,6 @@ class Form(QDialog):
     bodyLayout.addWidget(self.advancedSection)
     advancedLayout = self.advancedSection.formL
     if self.allowProjectChange:
-      if not self.allowProjectUnassign and self.projectComboBox.count() > 1:
-        self.projectComboBox.removeItem(0)
       advancedLayout.addRow('Project', self.projectComboBox)
     if self.allowDocTypeChange:
       self.docTypeComboBox = QComboBox()
@@ -540,7 +542,7 @@ class Form(QDialog):
       for key, value in self.comm.docTypesTitles.items():
         if not key.startswith('x'):
           self.docTypeComboBox.addItem(value['title'], userData=key)
-      self.docTypeComboBox.addItem('_UNIDENTIFIED_', userData='-')
+      self.docTypeComboBox.addItem('Unidentified', userData='-')
       advancedLayout.addRow('Item type', self.docTypeComboBox)
 
 
@@ -556,7 +558,8 @@ class Form(QDialog):
       return
     filenames = [Path(path).name for path in paths]
     if self.doc['type'][0].startswith('x'):
-      differs = any(createDirName(self.doc, branch['child'], Path(branch['path']).parent).casefold() != filename.casefold()
+      differs = any(createDirName(self.doc, branch['child'], Path(branch['path']).parent,
+                                  self.comm.basePath).casefold() != filename.casefold()
                     for branch, filename in zip(self.doc['branch'], filenames))
     else:
       name = nameInput.text().casefold()
@@ -566,51 +569,117 @@ class Form(QDialog):
                                  '\n'.join(filenames) if differs else '')
 
 
-  def formLabelClicked(self, key: str, _:str='') -> None:
+  def formLabelClicked(self, _:str, key:str) -> None:
     """ Form label clicked to allow to edit the key
     Args:
       key (str): key that was clicked
     """
     if len(self.allDocIDsCopy)==1:
-      warning = 'Enter new key: <br>IF YOU CONTINUE<ol><li>THE FORM WILL CLOSE AND HAS TO REOPENED. <li>ALL CHANGES WILL BE LOST)</ol>'
-      res, ok = QInputDialog.getText(self, 'Edit key', warning)
+      res, ok = QInputDialog.getText(self, 'Edit key', 'Enter new key. The key is renamed immediately, also if you cancel the form.')
       if ok:
         keyNew = f"{key.split('.')[0]}.{res.strip()}"
-        cmd = f"UPDATE properties SET key='{keyNew}' WHERE key='{key}' AND id='{self.allDocIDsCopy[0]}'"
-        self.comm.uiSendSQL.emit([{'type':'one', 'cmd':cmd}])
-        self.accept()                                                                                   #close
-        self.close()
+        if not re.fullmatch(r'\w+', res.strip(), re.ASCII) or \
+            keyNew.removeprefix('.') in [k.removeprefix('.') for k,_ in self.allUserElements]:
+          showMessage(self, 'Item validation error', 'The key was not renamed. Use a new key that only has letters, numbers and _')
+          return
+        self.comm.uiSendSQL.emit([{'type':'one', 'cmd':'UPDATE properties SET key=? WHERE key=? AND id=?',
+                                   'list':[keyNew, key, self.allDocIDsCopy[0]]}])
+        self.unsaved = self.currentEntries()
+        self.unsaved[keyNew] = self.unsaved.pop(key)
+        self.allDocIDs = list(self.allDocIDsCopy)
+        self.setEnabled(False)                                                               # until onGetData
+        self.comm.uiRequestDoc.emit(self.allDocIDs[0])
     return
 
 
-  def autosave(self) -> None:
-    """ Autosave comment to file """
-    if self.comm.configuration['GUI']['autosave'] == 'No':
-      return
-    subContent = {'name':getattr(self, f"key_{self.allUserElements.index(('name','LineEdit'))}").text().strip(),
-                  'tags':self.doc['tags']}
+  def currentEntries(self) -> dict[str,Any]:
+    """ Everything the user can enter in the form, also unsaved changes
+
+    Returns:
+      dict: values of the elements by key; keys starting with '_' are not in allUserElements
+    """
+    entries:dict[str,Any] = {'_rating':self.gradeChoices.currentText(),
+                             '_pairs':[[key.text(), value.text()] for key, value in zip(self.keyLabels, self.values)]}
+    if self.showAdvanced:
+      entries |= {'_project':self.projectComboBox.currentData(), '_docType':self.docTypeComboBox.currentData()}
     for idx, (key, guiType) in enumerate(self.allUserElements):
-      if key in ['tags', 'name']:
-        continue
-      elementName = f"key_{idx}"
-      if key in ['comment','content']:
-        subContent[key] = getattr(self, f'textEdit_{key}').toPlainText().strip()
-      elif key in self.skipKeys:
-        continue
-      elif guiType=='ComboBox':
-        valueNew = getattr(self, elementName).currentText()
-        dataNew  = getattr(self, elementName).currentData()                 #if docID is stored in currentData
-        if ((dataNew is not None and isDocID(dataNew)) or dataNew==''):
-          subContent[key] = dataNew
-        elif valueNew!='- no link -' or dataNew is None:
-          subContent[key] = valueNew
+      if key == 'tags':
+        entries[key] = list(self.doc['tags'])
+      elif guiType == 'comment':
+        entries[key] = getattr(self, f'textEdit_{key}').toPlainText()
+      elif guiType == 'ComboBox':
+        data = getattr(self, f'key_{idx}').currentData()  # docID of link, or stored value if nothing selected
+        entries[key] = getattr(self, f'key_{idx}').currentText() if data is None else data
       else:                                                                                 #normal text field
-        subContent[key] = getattr(self, elementName).text().strip()
-    # skip QCombobox items since cannot be sure that next from has them and they are easy to recreate
+        entries[key] = getattr(self, f'key_{idx}').text().strip()
+    return entries
+
+
+  def restoreEntries(self, entries:dict[str,Any]) -> None:
+    """ Put entries back into the painted form
+
+    Args:
+      entries (dict): from currentEntries, possibly of a form with other elements
+    """
+    for idx, (key, guiType) in enumerate(self.allUserElements):
+      if key not in entries:
+        continue
+      if key == 'tags':
+        self.doc['tags'] = entries[key]
+        self.updateTagsBar()
+      elif guiType == 'comment':
+        editor = getattr(self, f'textEdit_{key}')
+        if editor.toPlainText() != entries[key]:
+          editor.setPlainText(entries[key])
+          editor.document().setModified(True)                          # setPlainText resets it; save needs it
+      elif guiType == 'ComboBox':
+        comboBox = getattr(self, f'key_{idx}')
+        if (index := max(comboBox.findData(entries[key]), comboBox.findText(entries[key]))) >= 0:
+          comboBox.setCurrentIndex(index)
+        elif comboBox.itemText(0)=='':                      # linked items not here yet: onGetTable selects it
+          comboBox.setItemData(0, entries[key])
+      else:
+        getattr(self, f'key_{idx}').setText(entries[key])
+    self.gradeChoices.setCurrentText(entries.get('_rating', ''))
+    for pair in entries.get('_pairs', []):
+      self.execute(Command.FORM_ADD_KV)
+      self.keyLabels[-1].setText(pair[0])
+      self.values[-1].setText(pair[1])
+    if '_project' in entries:
+      self.execute(Command.SHOW_ADVANCED)
+      for comboBox, value in ((self.projectComboBox, entries['_project']), (self.docTypeComboBox, entries['_docType'])):
+        if comboBox.findData(value) >= 0:
+          comboBox.setCurrentIndex(comboBox.findData(value))
+
+
+  def autosave(self, store:bool=True) -> None:
+    """ Store entries in the temporary file, or remove those stored earlier
+
+    Args:
+      store (bool): store; else only remove
+    """
+    if self.comm.configuration['GUI']['autosave'] == 'No' if store else not self.autosavePath.is_file():
+      return
     content = json.loads(self.autosavePath.read_text(encoding='utf-8')) if self.autosavePath.is_file() else {}
-    content[self.doc.get('id', '')] = subContent
+    autosaveKey = ' '.join(sorted(self.allDocIDsCopy))
+    content.pop(autosaveKey, None)
+    if store:
+      content[autosaveKey] = self.currentEntries()
     self.autosavePath.write_text(json.dumps(content, ensure_ascii=False), encoding='utf-8')
     return
+
+
+  def reject(self) -> None:
+    """ Cancel, Escape and window button: discard. Only if autosave is on, offer to store the entries """
+    if self.comm.configuration['GUI']['autosave'] == 'Yes':
+      ret = QMessageBox.critical(self, 'Unsaved changes?', 'You will lose the entered changes. Do you want to '+
+        'save everything to a temporary location?',
+        QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
+        QMessageBox.StandardButton.No)
+      if ret==QMessageBox.StandardButton.Cancel:
+        return
+      self.autosave(ret==QMessageBox.StandardButton.Yes)
+    super().reject()
 
 
   def execute(self, command: Command | list[Any]) -> None:
@@ -623,22 +692,25 @@ class Form(QDialog):
     commandType = command if isinstance(command, Command) else command[0]
     payload = [] if isinstance(command, Command) else command[1:]
     if isinstance(command, list) and isinstance(commandType, CommandMenu):
-      if executeContextMenu(self, command) and self.imageL is not None:
+      executeContextMenu(self, command)
+      if commandType in (CommandMenu.HIDE, CommandMenu.CHANGE_EXTRACTOR):
+        self.unsaved = self.currentEntries()
         self.allDocIDs = list(self.allDocIDsCopy)
-        self.doc = {'id':self.allDocIDs[0]}
-        self.comm.uiRequestDoc.emit(self.doc['id'])
+        self.setEnabled(False)                          # until onGetData: a save would undo the new extractor
+        self.comm.uiRequestDoc.emit(self.allDocIDs[0])
 
     elif commandType is Command.BUTTON_BAR:
-      if payload[0] == 'bold':
-        getattr(self, f'textEdit_{payload[1]}').insertPlainText('**TEXT**')
-      elif payload[0] == 'italic':
-        getattr(self, f'textEdit_{payload[1]}').insertPlainText('*TEXT*')
-      elif payload[0] == 'list-ul':
-        getattr(self, f'textEdit_{payload[1]}').insertPlainText('\n- item 1\n- item 2')
-      elif payload[0] == 'list-ol':
-        getattr(self, f'textEdit_{payload[1]}').insertPlainText('\n1. item 1\n1. item 2')
-      elif str(payload[0]).startswith('heading'):
-        getattr(self, f'textEdit_{payload[1]}').insertPlainText('#' * int(str(payload[0])[-1]) +' Heading\n')
+      cursor = getattr(self, f'textEdit_{payload[1]}').textCursor()
+      lines  = cursor.selectedText().split('\u2029')            # Qt's line separator; without selection: ['']
+      if payload[0] in ('bold','italic'):
+        mark = '**' if payload[0] == 'bold' else '*'
+        text = '\n'.join(f'{mark}{line}{mark}' if line else '' for line in lines) if cursor.hasSelection() else f'{mark}TEXT{mark}'
+      elif payload[0] in ('list-ul','list-ol'):
+        mark = '-' if payload[0] == 'list-ul' else '1.'
+        text = '\n' + '\n'.join(f'{mark} {line}' for line in (lines if cursor.hasSelection() else ['item 1','item 2']))
+      else:
+        text = '#' * int(payload[0][-1]) + ' ' + ('\n'.join(lines) if cursor.hasSelection() else 'Heading\n')
+      cursor.insertText(text)
 
     elif commandType is Command.PREVIEW:
       preview = getattr(self, f'textShow_{payload[0]}')
@@ -652,72 +724,83 @@ class Form(QDialog):
 
     elif commandType is Command.AUTO_COMMENT:
       if (reply := callAddOn('form_auto', self.comm, self.doc, self)) is not None:
-        self.textEdit_comment.insertPlainText(f'\n{"-"*20}\n{reply}\n{"-"*20}\n') # type: ignore[attr-defined]
+        cursor = getattr(self, f'textEdit_{payload[0]}').textCursor()
+        cursor.clearSelection()                                             # do not replace the selected text
+        cursor.insertText(f'\n{"-"*20}\n{reply}\n{"-"*20}\n')
 
     elif commandType is Command.FORM_CANCEL:
-      if self.comm. configuration['GUI']['autosave'] == 'Yes':
-        ret = QMessageBox.critical(self, 'Unsaved changes?', 'You will lose the entered changes. Do you want to '+
-          'save everything to a temporary location?',
-          QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
-          QMessageBox.StandardButton.No)
-        if ret==QMessageBox.StandardButton.Cancel:
-          return
-        if ret==QMessageBox.StandardButton.Yes:
-          self.autosave()
-      self.checkThreadTimer.stop()
       self.reject()
 
     elif commandType in (Command.FORM_SAVE, Command.FORM_SAVE_NEXT, Command.FORM_SAVE_DUPL):
+      # tag that is still typed
+      tagInput = self.otherChoices.lineEdit()
+      if tagInput is not None and tagInput.hasAcceptableInput() and tagInput.text() not in self.doc['tags']:
+        self.doc['tags'].append(tagInput.text())
+        self.updateTagsBar()
+      # check everything before anything is changed
+      keyValueList = [] if self.keyValueListL is None else \
+                     [self.keyValueListL.itemAt(i).widget().text() for i in range(self.keyValueListL.count())]# type: ignore[union-attr]
+      keyValues = [(k,v) for k,v in zip(keyValueList[::2], keyValueList[1::2]) if k and v]
+      usedKeys  = [key.removeprefix('.') for key,_ in self.allUserElements] + [k for k,_ in keyValues]
+      if doubleKeys := sorted({k for k,_ in keyValues if usedKeys.count(k)>1}):
+        showMessage(self, 'Item validation error', f'These keys exist already: {", ".join(doubleKeys)}. '
+                    'Change the existing entry or use another key.')
+        return
+      mandatory = {(i['class'], i['name']) for i in self.dataHierarchyNode if i['mandatory']=='T'}
+      missing   = []
+      for idx, (key, guiType) in enumerate(self.allUserElements):
+        group, subItem = key.split('.', 1) if '.' in key else ('', key)
+        if key == 'tags':
+          value = ' '.join(i for i in self.doc['tags'] if not re.match(r'^_\d$', i))
+        elif key in ('comment','content'):
+          value = getattr(self, f'textEdit_{key}').toPlainText()
+        elif guiType == 'ComboBox':
+          value = getattr(self, f'key_{idx}').currentText()
+          value = '' if value.startswith('- ') else value                                   # nothing selected
+        else:
+          value = getattr(self, f'key_{idx}').text()
+        if (group, subItem) in mandatory and not value.strip():
+          missing.append(subItem)
+      if missing and not self.groupEdit:                                   # group edit: empty means no change
+        showMessage(self, 'Item validation error', f'Please fill in the mandatory: {", ".join(missing)}.')
+        return
       self.checkThreadTimer.stop()
-      if self.autosavePath.is_file():                                            #if there is a temporary file
-        content = json.loads(self.autosavePath.read_text(encoding='utf-8'))
-        if self.doc.get('id', '') in content:              #if there is an ID in content -> unique identifier?
-          del content[self.doc.get('id', '')]                                                  # delete the ID
-        self.autosavePath.write_text(json.dumps(content, ensure_ascii=False), encoding='utf-8')
+      self.autosave(False)
 
       # loop through all the subitems
       # rating
       rating = self.gradeChoices.currentText()
-      self.doc['tags'] = [i for i in self.doc['tags'] if not i.startswith('_')]       # filter out old ratings
+      self.doc['tags'] = [i for i in self.doc['tags'] if not re.match(r'^_\d$', i)]   # filter out old ratings
       if rating != 'none':
         self.doc['tags'].append(f'_{len(rating)}')
       for idx, (key, guiType) in enumerate(self.allUserElements):
         elementName = f"key_{idx}"
         valueOld = self.doc.get(key, '')
-        group, subItem = key.split('.') if '.' in key else '', key
-        if [i['mandatory'] for i in self.dataHierarchyNode if i['class']==group and i['name']==subItem] == ['T'] and \
-          getattr(self, elementName).text().strip()=='':
-          showMessage(self, 'Item validation error', f'The created item must have a valid {subItem}.')
-          return
         if key=='name':
           self.doc['name'] = getattr(self, elementName).text().strip()
         elif key == 'tags':                                                            #tags are already saved
         #     'image', 'metaVendor', 'metaUser' or not hasattr(self, f'key_{key}') and not hasattr(self, f'textEdit_{key}')):
           continue
         elif key == '.qrCodes':
-          self.doc['qrCodes'] = getattr(self, elementName).text().strip().split('/')
-        elif key in ('comment','content'):
-          text = getattr(self, f'textEdit_{key}').toPlainText().strip()
-          if '_ids' not in self.doc or text:                             #if group edit, text has to have text
-            self.doc[key] = text
-            if key == 'content' and 'branch' in self.doc:
-              for branch in self.doc['branch']:
-                if branch['path'] is not None and branch['path'].endswith('.md'):
-                  with open(self.comm.basePath/branch['path'], 'w', encoding='utf-8') as fOut:
-                    fOut.write(self.doc['content'])
-                  logging.debug('Wrote new content to %s',branch['path'])
-                elif branch['path'] is not None:
-                  showMessage(self, 'Information', 'Updated the database but not the local file, since PASTA-ELN cannot write this format')
+          self.doc['qrCodes'] = getattr(self, elementName).text().split()
+        elif key == 'comment':
+          self.doc[key] = self.textEdit_comment.toPlainText().strip()             # type: ignore[attr-defined]
+        elif key == 'content':
+          if self.textEdit_content.document().isModified():                       # type: ignore[attr-defined]
+            self.doc[key] = self.textEdit_content.toPlainText()                   # type: ignore[attr-defined]
+            for branch in self.doc.get('branch', []):
+              if branch['path'] is not None and branch['path'].endswith('.md'):
+                with open(self.comm.basePath/branch['path'], 'w', encoding='utf-8') as fOut:
+                  fOut.write(self.doc['content'])
+                logging.debug('Wrote new content to %s',branch['path'])
+              elif branch['path'] is not None:
+                showMessage(self, 'Information', 'Updated the database but not the local file, since PASTA-ELN cannot write this format')
         elif isinstance(valueOld, list):                     #items that are comma separated in the text-field
           self.doc[key] = getattr(self, elementName).text().strip().split(' ')
         elif isinstance(valueOld, str):
           if guiType=='ComboBox':
-            valueNew = getattr(self, elementName).currentText()
-            dataNew  = getattr(self, elementName).currentData()             #if docID is stored in currentData
-            if ((dataNew is not None and isDocID(dataNew)) or dataNew==''):
-              self.doc[key] = dataNew
-            elif valueNew!='- no link -' or dataNew is None:
-              self.doc[key] = valueNew
+            dataNew = getattr(self, elementName).currentData()# docID of link, or stored value if nothing selected
+            self.doc[key] = getattr(self, elementName).currentText() if dataNew is None else dataNew
           else:                                                                             #normal text field
             self.doc[key] = getattr(self, elementName).text().strip()
         # elif valueOld is None and key in self.doc:  #important entry, set to empty string
@@ -725,12 +808,6 @@ class Form(QDialog):
         #   print('Is this really needed?')
         else:
           logging.error('Unknown value type %s %s',key, valueOld, exc_info=True)
-      # new key-value pairs
-      keyValueList = [] if self.keyValueListL is None else \
-                     [self.keyValueListL.itemAt(i).widget().text() for i in range(self.keyValueListL.count())]# type: ignore[union-attr]
-      keyValueDict = dict(zip(keyValueList[::2],keyValueList[1::2] ))
-      keyValueDict = {f'.{k}':v for k,v in keyValueDict.items() if k and v and f'.{k}' not in self.doc}
-      self.doc = keyValueDict | self.doc
       # ---- if project changed: only branch save; remaining data still needs saving
       if self.hierStack is not None:
         newProjID = self.hierStack
@@ -743,6 +820,7 @@ class Form(QDialog):
         self.doc['type'] = self.docTypeComboBox.currentData().split('/')
 
       docBackup = copy.deepcopy(self.doc)                                           # for duplicate, save&next
+      self.doc |= {f'.{k}':v for k,v in keyValues}         # not in backup: next item uses the pairs on screen
       if self.groupEdit:                                                                        # group update
         if 'name' in self.doc:
           del self.doc['name']
@@ -750,7 +828,7 @@ class Form(QDialog):
           del self.doc['tags']                                # remove empty tags to not overwrite already set
         if not self.docTypeComboBox.currentData():             # keep each item's own (sub)type unless changed
           del self.doc['type']
-        self.doc = {k:v for k,v in self.doc.items() if v}                             # filter out empty items
+        self.doc = {k:v for k,v in self.doc.items() if v} | {'_groupEdit':True}       # filter out empty items
         for docID in self.allDocIDsCopy:
           self.comm.uiRequestTask.emit(Task.EDIT_DOC, {'doc':self.doc|{'id':docID}, 'newProjID':newProjID})
       elif 'id' in self.doc:                                                          # default update on item
@@ -764,10 +842,21 @@ class Form(QDialog):
       #!!! NO updates / redraw here since one does not know from where form came
       # e.g. sequential edit cannot have redraw here
       if commandType in [Command.FORM_SAVE_NEXT, Command.FORM_SAVE_DUPL]:
-        for delKey in [i for i in self.doc if i in ['id'] or i.startswith('meta')]:        # delete these keys
+        if commandType is Command.FORM_SAVE_DUPL and 'id' in self.doc:
+          self.doc['_unitsOf'] = self.doc['id']                                 # duplicate has the same units
+          self.allDocIDsCopy = []                                          # form shows a new item from now on
+        for delKey in [i for i in self.doc if i.startswith('meta') or         # these belong to the saved item
+                       i in ('id','branch','externalId','dateCreated','dateSync')]:
           del self.doc[delKey]
         if commandType is Command.FORM_SAVE_NEXT:
           self.comm.changeTable.emit(self.doc['type'][0], '', '')
+        else:                                                                 # show duplicate in project view
+          self.doc.pop('qrCodes', None)                                  # a code belongs to one physical item
+          if ('.qrCodes','LineEdit') in self.allUserElements:
+            getattr(self, f"key_{self.allUserElements.index(('.qrCodes','LineEdit'))}").clear()
+          self.comm.uiRequestHierarchy.emit(self.comm.projectID,
+                                            self.comm.configuration['uiState']['showHiddenProjectTreeItems'])
+        self.checkThreadTimer.start()
       else:
         self.accept()                                                                                   #close
         self.close()
@@ -782,23 +871,6 @@ class Form(QDialog):
       self.values.append(QLineEdit(''))
       self.values[-1].setPlaceholderText('value')
       self.keyValueListL.addRow(self.keyLabels[-1], self.values[-1])
-
-    elif commandType is Command.FORM_SHOW_DOC:
-      doc = copy.deepcopy(self.doc)
-      if 'image' in doc:
-        del doc['image']
-      # get history: forms are modal, hence the query text identifies the answer
-      sqlCmd = 'SELECT date, change FROM changes WHERE id==?'
-      try:
-        _, df = waitForBackend(self.comm.backendThread.worker.beSendSQL,
-                    lambda: self.comm.uiSendSQL.emit([{'type':'get_df', 'cmd':sqlCmd, 'list':[self.doc['id']]}]),
-                    lambda cmd, _: cmd == sqlCmd)
-      except TimeoutError as error:
-        showMessage(self, 'Error', str(error), 'Critical')
-        return
-      history = {i[1]:i[2] for i in df.itertuples()}
-      MessageDialog(self, 'Details', {'current':doc,'history':history}, minWidth=600,
-                    style='QScrollArea{min-height:400px}').exec()
 
     else:
       logging.error('Unknown Command %s', command, exc_info=True)
@@ -833,7 +905,7 @@ class Form(QDialog):
     """
     if isinstance(tag, str):                                                                # text from grades
       if tag!='':
-        self.doc['tags'] = [i for i in self.doc['tags'] if i[0]!='_']
+        self.doc['tags'] = [i for i in self.doc['tags'] if not re.match(r'^_\d$', i)]
         self.doc['tags'] += [f'_{len(tag)}']
         self.gradeChoices.setCurrentText('')
     elif tag<1:                                                                   # zero index from other-tags
@@ -892,7 +964,6 @@ class Command(Enum):
   FORM_SAVE      = 4
   FORM_CANCEL    = 5
   FORM_ADD_KV    = 6
-  FORM_SHOW_DOC  = 7
-  FORM_SAVE_NEXT = 8
-  FORM_SAVE_DUPL = 9
-  SHOW_ADVANCED  = 10
+  FORM_SAVE_NEXT = 7
+  FORM_SAVE_DUPL = 8
+  SHOW_ADVANCED  = 9

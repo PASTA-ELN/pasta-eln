@@ -4,7 +4,8 @@ import textwrap
 from collections.abc import Callable
 from enum import Enum, auto
 from typing import Any
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeyEvent, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
                                QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget)
 from pasta_eln.ui.definitions.terminology_lookup_service import TerminologyLookupService
@@ -76,6 +77,14 @@ class TerminologyLookupDialog(QDialog):
     if defaultLookupTerm:
       self.terminologySearchButtonClicked()
 
+  def keyPressEvent(self, event: QKeyEvent) -> None:
+    """Enter only searches: do not let it press the accept button
+      Args:
+        event (QKeyEvent): key event received from Qt
+    """
+    if event.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+      super().keyPressEvent(event)
+
   def addScrollAreaEntry(self, pixmap: QPixmap, checkboxText: str, checkboxTooltip: str) -> None:
     """Add one searchable terminology result
       Args:
@@ -127,12 +136,16 @@ class TerminologyLookupDialog(QDialog):
                               textwrap.fill(result['information'], width=100, max_lines=2), result['iri'])
       self.searchProgressBar.setValue(5 + int(95 * index / max(1, len(results))))
     self.searchProgressBar.setValue(100)
+    if self.terminologyLookupService.errors:
+      self.errorConsole.setPlainText('Some services did not answer:\n' + '\n'.join(self.terminologyLookupService.errors))
+      self.errorConsole.show()
 
   def resetUi(self) -> None:
     """Reset result and progress state before a search"""
     self.searchProgressBar.setValue(0)
     self.clearScrollArea()
     self.errorConsole.clear()
+    self.errorConsole.hide()
     self.selectedIris.clear()
 
   def execute(self, command: 'Command') -> None:
@@ -146,6 +159,9 @@ class TerminologyLookupDialog(QDialog):
       self.reject()
     elif command is Command.ACCEPT:
       self.setSelectedIris()
+      if not self.selectedIris:
+        QMessageBox.warning(self, 'Terminology lookup', 'Tick at least one identifier, or cancel.')
+        return
       if self.acceptedCallback is not None:
         self.acceptedCallback(self.selectedIris)
       self.accept()

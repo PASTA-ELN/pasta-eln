@@ -8,32 +8,35 @@ Definitions and Data Hierarchy
    <div class="three-columns">
       <a href="index.html" class="back-button" style="flex: 1; height: 25px;"><b>&larr; Back</b></a>
       <div style="flex: 12;">
-         <h2>Define Data Schema and Definitions</h2>
+         <h2>Define Item Types and Definitions</h2>
       </div>
    </div>
 
-**Overview**: Define metadata structures and data types (data schema) for projects via a :ref:`Editors <dataSchemeEditor>`. Specify terms and URLs to relate to ontologies in a separate :ref:`GUI <definitionGUI>`.
+**Overview**: Define item types and their properties in the :ref:`Item type editor <dataSchemeEditor>`. Specify terms and URLs to relate to ontologies in the :ref:`Definitions editor <definitionGUI>`.
 
 .. _dataSchemeEditor:
 
-Data Schema Editor
-------------------
+Item type editor
+----------------
 
-Located under "Project Group," the editor allows users to:
+**Project group > Configure > Item type editor** allows users to:
 
-1. Select, edit, or create data types.
-2. Specify metadata in a table, including:
+1. Select, edit, or create item types.
+2. Specify the properties of an item type in a table, including:
    - **Description**
    - **Unit**
    - **Mandatory status**
-   - **List**: Link metadata to fixed lists (e.g., devices: "Oven," "Fume hood") or other data types (e.g., procedures).
+   - **Item list**: Link to items of another item type (e.g., procedures).
+   - **Free list**: Offer fixed values (e.g., "Oven", "Fume hood").
 
-**Note**: Metadata must be unique and include a name, tags, and comments in the general tab.
+**Note**: Property names must be unique within a tab. The **default** tab includes name, tags, and comment.
 
 .. _definitionGUI:
 
-Definition Overview
--------------------
+Definitions editor
+------------------
+
+Open it with **Project group > Configure > Definitions editor**.
 
 Scientific properties require detailed definitions. For example:
 
@@ -65,7 +68,7 @@ Additional metadata can include:
 
 PASTA-ELN balances usability and flexibility, allowing most metadata in the **value** or **description** fields.
 
-Handling Multiple Datasets and Data Types
+Handling Multiple Datasets and Item Types
 -----------------------------------------
 
 To avoid duplication, PASTA-ELN stores **description** and **PURL** for each **key** in a centralized table (*definitions*). The **value** and **unit** can be stored independently or inherit from the master definition. If both individual and master definitions specify a unit, the individual value's unit takes precedence.

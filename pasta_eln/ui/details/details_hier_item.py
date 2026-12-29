@@ -3,9 +3,9 @@
 import logging
 import re
 from typing import Any
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QLabel, QSizePolicy
+from PySide6.QtWidgets import QLabel
 from pasta_eln.text_tools.markdown2html import markdown2html  # type: ignore[attr-defined]
 from pasta_eln.text_tools.string_changes import isDocID, makeStringWrappable, markdownEqualizer, tuple2text
 from pasta_eln.ui.details.context import DetailContext, DetailOrigin
@@ -42,12 +42,8 @@ class DetailsHierItem(CollapsibleSection):
                                               Qt.TextInteractionFlag.LinksAccessibleByMouse)
     self.contentLabel.linkActivated.connect(self.openLink)
 
-    super().__init__(self.categoryName, self.contentLabel, expanded=not startCollapsed,
-                     iconSize=QSize(32, 32), outlined=True)
+    super().__init__(self.categoryName, self.contentLabel, expanded=not startCollapsed, outlined=True)
     self.button = self.toggle
-
-    #
-    self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
 
 
   def collapse(self) -> None:

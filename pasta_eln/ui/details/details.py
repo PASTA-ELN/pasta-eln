@@ -1,14 +1,16 @@
 """ This Widget is the right sidebar that shows the details of the currently selected item """
 from __future__ import annotations
+import json
 import re
 from enum import Enum
 from pathlib import Path
 from typing import Any, Literal, overload
-from PySide6.QtCore import QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QFontMetrics, QShowEvent, Qt
+from PySide6.QtCore import QUrl, Slot
+from PySide6.QtGui import QDesktopServices, QFontMetrics, Qt
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QMessageBox, QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget
+from pasta_eln.addons import waitForBackend
 from pasta_eln.backend_worker.worker import Task
-from pasta_eln.constants import SORTED_DB_KEYS
+from pasta_eln.constants import SORTED_DB_KEYS, SQLiteTranslationDict
 from pasta_eln.text_tools.string_changes import createDirName
 from pasta_eln.ui.details.add_attachment_dialog import AddAttachmentDialog
 from pasta_eln.ui.details.attachment_view import AttachmentView
@@ -19,13 +21,12 @@ from pasta_eln.ui.details.resize_image import ResizeImage
 from pasta_eln.ui.gui_actions import action as addAction
 from pasta_eln.ui.gui_communicate import Communicate
 from pasta_eln.ui.gui_style import SPACE, Button, ButtonStyle, CollapsibleSection, Label, Widget, clearLayout
-from pasta_eln.ui.message_dialog import showMessage
+from pasta_eln.ui.message_dialog import MessageDialog, showMessage
 from pasta_eln.ui.palette import nameColor
 
 
 class Details(Widget):
   """The right sidebar that shows the details of the currently selected item"""
-  becameVisible = Signal()
   ignoreScanMarker = '.pastaELN_ignore'
 
   def __init__(self, comm: Communicate):
@@ -108,9 +109,6 @@ class Details(Widget):
     self.comm.changeDetails.connect(self.onDetailsChanged)
     self.comm.backendThread.worker.beSendDoc.connect(self.onGetData)
 
-    # CODE
-    self.hide()
-
 
   @Slot(dict)
   def onGetData(self, data: dict[str, Any]) -> None:
@@ -134,7 +132,7 @@ class Details(Widget):
     """
     Fill in the things that change between displaying different items
     """
-    self.show()
+    (self.parentWidget() or self).show()                                             # dock in the main window
     dataHierarchyNode = self.comm.getDataHierarchyNode(self.data['type'])
 
     # HEADER
@@ -145,26 +143,29 @@ class Details(Widget):
     if paths and all(isinstance(path, str) for path in paths):
       filenames = [Path(path).name for path in paths]
       if self.data['type'][0].startswith('x'):
-        differs = any(createDirName(self.data, branch['child'], Path(branch['path']).parent).casefold()
-                      != filename.casefold() for branch, filename in zip(self.data['branch'], filenames))
+        differs = any(createDirName(self.data, branch['child'], Path(branch['path']).parent,
+                                    self.comm.basePath).casefold() != filename.casefold()
+                      for branch, filename in zip(self.data['branch'], filenames))
       else:
         name = self.data['name'].casefold()
         differs = all(re.sub(r'^\d{3}_', '', filename).casefold() != name for filename in filenames)
-    tooltip = ''
+    sourcePath = self.sourcePath()
+    excluded = (self.data['type'][0].startswith('x') and sourcePath is not None
+                and (sourcePath / self.ignoreScanMarker).is_file())
+    tooltip = 'Folder is excluded from scans.\n\n' if excluded else ''
     if len(self.data['branch']) > 1:
-      tooltip = f"Item is stored in {len(self.data['branch'])} locations. Metadata, tags, comments, and preview are shared.\n\n"
-    if differs or len(self.data['branch']) > 1:
-      if filenames:
-        tooltip += 'The local filenames are:\n' + '\n'.join(filenames)
-      self.titleLabel.setToolTip(f'<span style="font-size: 11pt;">{tooltip}</span>')
-    else:
-      self.titleLabel.setToolTip('')
+      tooltip += f"Item is stored in {len(self.data['branch'])} locations. Metadata, tags, comments, and preview are shared.\n\n"
+    if (differs or len(self.data['branch']) > 1) and filenames:
+      tooltip += 'The local filenames are:\n' + '\n'.join(filenames)
+    self.titleLabel.setToolTip(f'<span style="font-size: 11pt;">{tooltip.strip()}</span>' if tooltip else '')
     # create name that fits into the space by putting ... in the middle
     titleWidth = self.titleLabel.width() or self.width()
     indicatorWidth = QFontMetrics(self.titleLabel.font()).height()
     if differs:
       titleWidth -= indicatorWidth
     if len(self.data['branch']) > 1:
+      titleWidth -= indicatorWidth
+    if excluded:
       titleWidth -= indicatorWidth
     fontMetrics = QFontMetrics(self.titleLabel.font())
     fullTitle = self.data['name']
@@ -176,9 +177,14 @@ class Details(Widget):
       indicators += '<sup><span style="font-size: 24pt;">ℹ</span></sup>'
     if len(self.data['branch']) > 1:
       indicators += '<sup><span style="font-size: 20pt;">⚠</span></sup>'
+    if excluded:
+      indicators += '<sup><span style="font-size: 20pt;">⊘</span></sup>'
     self.titleLabel.setText(title + indicators)
     titleColor = nameColor(self.data.get('tags', []))
     self.titleLabel.setStyleSheet(f'color: {titleColor.name()};' if titleColor else '')
+
+    self.paintOpenMenu()
+    self.openButton.setVisible(not self.openMenu.isEmpty())            # no location, no file: nothing to view
 
     # BODY
     # clear old items
@@ -190,9 +196,9 @@ class Details(Widget):
     self.contentPreviewW.hide()
     # Init the collapsible Items that contain all the details
     detailsItem = DetailsHierItem(self.comm, 'Details', dataHierarchyNode)
-    userItem    = DetailsHierItem(self.comm, 'User Metadata', dataHierarchyNode)
-    vendorItem  = DetailsHierItem(self.comm, 'Vendor Metadata', dataHierarchyNode, startCollapsed=True)
-    elnItem     = DetailsHierItem(self.comm, 'ELN Details', dataHierarchyNode, startCollapsed=True)
+    userItem    = DetailsHierItem(self.comm, 'User metadata', dataHierarchyNode)
+    vendorItem  = DetailsHierItem(self.comm, 'Vendor metadata', dataHierarchyNode, startCollapsed=True)
+    elnItem     = DetailsHierItem(self.comm, 'ELN details', dataHierarchyNode, startCollapsed=True)
     # Populate the Content/Image
     for key in self.data:
       if key == 'name':
@@ -244,13 +250,9 @@ class Details(Widget):
     self.openMenu.clear()
     if not self.docID:
       return
-    if self.context.origin is DetailOrigin.TABLE:
-      addAction('View in project', self, Command.OPEN_PROJECT, self.openMenu)
-    elif self.context.origin is DetailOrigin.PROJECT and not self.data['type'][0].startswith('x'):
+    if self.context.origin in (DetailOrigin.PROJECT, DetailOrigin.LINK) and not self.data['type'][0].startswith('x'):
       addAction('View in list', self, Command.OPEN_LIST, self.openMenu)
-    elif self.context.origin is DetailOrigin.LINK:
-      if not self.data['type'][0].startswith('x'):
-        addAction('View in list', self, Command.OPEN_LIST, self.openMenu)
+    if self.context.origin in (DetailOrigin.TABLE, DetailOrigin.LINK) and self.currentBranch().get('stack'):
       addAction('View in project', self, Command.OPEN_PROJECT, self.openMenu)
     sourcePath = self.sourcePath()
     if sourcePath is not None:
@@ -265,24 +267,23 @@ class Details(Widget):
     self.actionsMenu.clear()
     if not self.docID:
       return
-    extractionMenu = self.actionsMenu.addMenu('Extraction')
     path = self.currentBranch().get('path')
-    documentTypes = self.data.get('type', [])
-    extractorChoices: dict[str, str] = {}
-    if isinstance(path, str) and path and documentTypes and self.sourcePath(False) is not None:
+    documentType = self.data.get('type', [''])[0]
+    if path and not documentType.startswith('x'):                                           # item with a file
+      extractionMenu = self.actionsMenu.addMenu('Extraction')
       extractors = self.comm.configuration['projectGroups'][self.comm.projectGroup].get('addOns', {}).get('extractors', {})
       extensionExtractors = extractors.get(Path(path).suffix.removeprefix('.').lower(), {})
       extractorChoices = {recipe: label for recipe, label in extensionExtractors.items()
-                          if recipe.startswith(documentTypes[0])}
-    for recipe, label in extractorChoices.items():
-      addAction(label, self, [Command.RERUN_EXTRACTOR, recipe], extractionMenu)
-    if not extractorChoices:
-      addAction('Rerun extractors',     self, Command.RERUN_EXTRACTOR,      extractionMenu)
-    extractionMenu.addSeparator()
-    addAction('Test extraction',        self, Command.TEST_EXTRACTION,      extractionMenu)
-    if 'image' in self.data and self.sourcePath() is not None:
-      addAction('Save image', self, Command.SAVE_EXTRACTED_IMAGE, extractionMenu)
-    self.actionsMenu.addSeparator()
+                          if recipe.startswith(documentType)}
+      for recipe, label in extractorChoices.items():
+        addAction(label, self, [Command.RERUN_EXTRACTOR, recipe], extractionMenu)
+      if not extractorChoices:
+        addAction('Rerun extractors',     self, Command.RERUN_EXTRACTOR,      extractionMenu)
+      extractionMenu.addSeparator()
+      addAction('Test extraction',        self, Command.TEST_EXTRACTION,      extractionMenu)
+      if 'image' in self.data and self.sourcePath() is not None:
+        addAction('Save image', self, Command.SAVE_EXTRACTED_IMAGE, extractionMenu)
+      self.actionsMenu.addSeparator()
     sourcePath = self.sourcePath()
     if (self.comm.configuration['GUI']['detailsLevel'] == 'Advanced'
         and self.data.get('type', [''])[0].startswith('x')
@@ -290,8 +291,10 @@ class Details(Widget):
       markerPath = sourcePath / self.ignoreScanMarker
       label = 'Include folder in scans' if markerPath.is_file() else 'Exclude folder from scans'
       addAction(label, self, Command.TOGGLE_SCAN, self.actionsMenu)
-    addAction('Hide item', self,     Command.HIDE_ITEM,    self.actionsMenu)
-    addAction('Close details', self, Command.HIDE_DETAILS, self.actionsMenu)
+    addAction('Show history', self,  Command.SHOW_HISTORY, self.actionsMenu)
+    hidden = any(not branch['show'][-1] for branch in self.data['branch'])
+    addAction('Show item' if hidden else 'Hide item', self, Command.HIDE_ITEM, self.actionsMenu)
+    addAction('Close Details', self, Command.CLOSE_DETAILS, self.actionsMenu)
     self.actionsMenu.addSeparator()
     addAction('Remove…', self,       Command.REMOVE,       self.actionsMenu)
 
@@ -306,8 +309,7 @@ class Details(Widget):
     if commandType is Command.EDIT:
       self.onEditButtonClicked()
     elif commandType is Command.OPEN_PROJECT:
-      if stack := self.currentBranch().get('stack', []):
-        self.comm.changeProject.emit(stack[0], self.docID)
+      self.comm.changeProject.emit(self.currentBranch()['stack'][0], self.docID)
     elif commandType is Command.OPEN_LIST:
       self.comm.changeTable.emit(self.data['type'][0], '', self.docID)
     elif commandType is Command.RERUN_EXTRACTOR:
@@ -352,16 +354,40 @@ class Details(Widget):
         markerPath.unlink()
       else:
         markerPath.touch()
-      self.paintActionsMenu()
+      self.paint()
     elif commandType is Command.ADD_ATTACHMENT:
       attachments = self.data.get('_attachments', [])
       dialog = AddAttachmentDialog(attachments, self)
       if dialog.exec():
         location, attachmentID, remark = dialog.selectedAttachment()
         self.addAttachment(location, attachmentID, remark)
+    elif commandType is Command.SHOW_HISTORY:
+      sqlCmd = 'SELECT date, change FROM changes WHERE id=? ORDER BY date DESC'
+      try:
+        _, df = waitForBackend(self.comm.backendThread.worker.beSendSQL,
+                    lambda: self.comm.uiSendSQL.emit([{'type':'get_df', 'cmd':sqlCmd, 'list':[self.docID]}]),
+                    lambda cmd, _: cmd == sqlCmd)
+      except TimeoutError as error:
+        showMessage(self, 'Error', str(error), 'Critical')
+        return
+      history:dict[str,Any] = {}
+      for date, change in df.itertuples(index=False):
+        for key, value in json.loads(change).items():
+          if key in ('dateModified','client','user'):                                 # change with every save
+            continue
+          text = '(image)' if key == 'image' else '/'.join(value) if key == 'type' else str(value)
+          for new, old in SQLiteTranslationDict.items():
+            text = text.replace(old, new)
+          history.setdefault(date[:19].replace('T', ' '), []).append(f'{key.removeprefix(".")}: {text}')
+      if history:
+        MessageDialog(self, 'History: previous values', history, minWidth=600,
+                      style='QScrollArea{min-height:400px}').exec()
+      else:
+        showMessage(self, 'History', 'This item was not changed so far.')
     elif commandType is Command.HIDE_ITEM:
       self.comm.uiRequestTask.emit(Task.HIDE_SHOW, {'docID': self.docID})
       self.comm.changeDetails.emit(DetailContext())
+      self.comm.reloadViews.emit()
     elif commandType is Command.REMOVE:
       message = QMessageBox(self)
       message.setWindowTitle('Remove item?')
@@ -380,7 +406,7 @@ class Details(Widget):
           self.comm.changeProject.emit(stack.split('/')[0], '')
         else:
           self.comm.changeTable.emit(self.data['type'][0], self.comm.projectID, '')
-    elif commandType is Command.HIDE_DETAILS:
+    elif commandType is Command.CLOSE_DETAILS:
       self.comm.changeDetails.emit(DetailContext())                 # all widgets know that details are hidden
 
 
@@ -395,11 +421,12 @@ class Details(Widget):
     if context.docID:
       self.docID = context.docID
       self.relationshipView.setRootID(self.docID)
+      self.requestRelationships()
       self.comm.uiRequestDoc.emit(self.docID)
     else:
       self.docID = ''
       self.relationshipView.setRootID('')
-      self.hide()
+      (self.parentWidget() or self).hide()                                           # dock in the main window
 
 
   def addAttachment(self, location: str, attachmentID: str, remark: str) -> None:
@@ -411,15 +438,6 @@ class Details(Widget):
     """
     self.comm.uiRequestTask.emit(Task.ADD_ATTACHMENT, {'docID': self.docID, 'location': location,
                                                        'attachmentID': attachmentID, 'remark': remark})
-
-
-  def showEvent(self, event: QShowEvent) -> None:
-    """Notify the containing splitter when the details panel first becomes visible
-    Args:
-      event (QShowEvent): event
-    """
-    super().showEvent(event)
-    self.becameVisible.emit()
 
 
   @Slot()
@@ -476,9 +494,10 @@ class Command(Enum):
   SAVE_EXTRACTED_IMAGE = 5
   OPEN_FOLDER          = 6
   HIDE_ITEM            = 7
-  HIDE_DETAILS         = 8
+  CLOSE_DETAILS        = 8
   OPEN_LIST            = 9
   OPEN_EXTERNAL        = 10
   REMOVE               = 11
   TOGGLE_SCAN          = 12
   ADD_ATTACHMENT       = 13
+  SHOW_HISTORY         = 14

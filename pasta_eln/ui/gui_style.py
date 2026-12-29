@@ -6,7 +6,7 @@ from enum import Enum, auto
 from typing import Any, Final, Literal, Protocol
 import qtawesome as qta
 from PySide6.QtCore import QByteArray, QSize, Qt
-from PySide6.QtGui import QImage, QMouseEvent, QPixmap, QShortcut
+from PySide6.QtGui import QIcon, QImage, QMouseEvent, QPixmap, QShortcut
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import QFrame, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -72,6 +72,7 @@ class Button(QPushButton):
       checkable (bool): Whether the button maintains a checked state
     """
     super().__init__(label)
+    self.label = label
     self.buttonIconSize = QSize(32,32) if iconSize=='l' else QSize(20,20)
     self.setAutoDefault(False)
     self.setDefault(style is ButtonStyle.HIGHLIGHTED)
@@ -94,11 +95,17 @@ class Button(QPushButton):
     if layout is not None:
       layout.addWidget(self)
 
-  def setTestResult(self, success: bool) -> None:
+
+  def setTestResult(self, success: bool | None) -> None:
     """Show whether a connection or credential test succeeded
       Args:
-        success (bool): whether the operation succeeded
+        success (bool): whether the operation succeeded; None if the entries changed since the test
     """
+    if success is None:
+      self.setStyleSheet('')
+      self.setText(self.label)
+      self.setIcon(QIcon())
+      return
     self.setStyleSheet('background: #00FF00' if success else 'background: #FF0000')
     self.setText('')
     self.setIcon(qta.icon('fa5s.check-square' if success else 'fa5.times-circle', scale_factor=1))
@@ -108,15 +115,13 @@ class CollapsibleSection(QFrame):
   """A titled section whose content can be shown or hidden"""
 
   def __init__(self, title: str, contentWidget: QWidget, *, expanded: bool = True,
-               iconSize: QSize = QSize(16, 16), boldTitle: bool = False,
-               outlined: bool = False) -> None:
+               boldTitle: bool = False, outlined: bool = False) -> None:
     """
 
     Args:
       title (str): title of the section
       contentWidget (QWidget): widget to be shown or hidden
       expanded (bool): whether the section should be expanded by default
-      iconSize (QSize): size of the icon
       boldTitle (bool): whether the title should be bold
       outlined (bool): whether the section should be outlined
     """
@@ -129,7 +134,7 @@ class CollapsibleSection(QFrame):
     self.toggle.setCheckable(True)
     self.toggle.setAutoDefault(False)
     self.toggle.setFlat(True)
-    self.toggle.setIconSize(iconSize)
+    self.toggle.setIconSize(QSize(32, 32))
     titleStyle = ' font-weight: bold;' if boldTitle else ''
     self.toggle.setStyleSheet(f'text-align: left; border: 0; padding: 6px 0;{titleStyle}')
     self.toggle.clicked.connect(self.setExpanded)
@@ -139,6 +144,7 @@ class CollapsibleSection(QFrame):
     layout.setSpacing(0)
     layout.addWidget(self.toggle)
     layout.addWidget(self.contentWidget)
+    self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
 
     self.setExpanded(expanded)
 

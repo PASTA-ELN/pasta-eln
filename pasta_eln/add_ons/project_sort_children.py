@@ -1,6 +1,5 @@
 """example add-on: sort direct children of node
 """
-import logging
 from anytree import find
 from PySide6.QtWidgets import QMessageBox
 from pasta_eln.addons import getHierarchy
@@ -22,7 +21,6 @@ def main(comm, hierStack, widget, parameter={}):
   Returns:
       bool: success
   """
-  maxNumberSorting = 100
   res = QMessageBox.question(widget, 'Sort direction?', 'Sort direct children in ascending order? '
           'If you click no, sort in descending order.',
           buttons=QMessageBox.StandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel),
@@ -32,24 +30,15 @@ def main(comm, hierStack, widget, parameter={}):
   ascendingFlag = res == QMessageBox.StandardButton.Yes
   hierStackI = hierStack.split('/')
 
-  # Issue: previous sorting steps influence later steps. Hence after one sorting step, always get the updated order and look for changes
-  # One could use a 'while True' loop but that would risk erroneous endless loops. Better, max. number and then user has to sort again
-  for idx in range(maxNumberSorting):
-    hierarchy, _ = getHierarchy(comm, hierStackI[0])
-    hierarchy = find(hierarchy, lambda node: node.id == hierStackI[-1])
-    noChange = True
-    for revIdx, node in enumerate(sorted(hierarchy.children, key=lambda n: n.name.lower(), reverse=ascendingFlag)):
-      idx = len(hierarchy.children) - 1 - revIdx
-      if idx == node.childNum:
-        continue
-      comm.uiRequestTask.emit(Task.MOVE_LEAVES, {'docID':node.id, 'stackOld':hierStackI,'stackNew':hierStackI,
-                                                 'childOld':node.childNum, 'childNew':idx})
-      noChange = False
-      break
-    if noChange:
-      break
-    if idx == maxNumberSorting-1:
-      logging.info('Only sorted %s times according to max. number of sorting', maxNumberSorting)
-
-
+  # place one item after the other, starting at the top; children = order after the previous steps
+  hierarchy, _ = getHierarchy(comm, hierStackI[0])
+  children = list(find(hierarchy, lambda node: node.id == hierStackI[-1]).children)
+  for idx, node in enumerate(sorted(children, key=lambda n: n.name.lower(), reverse=not ascendingFlag)):
+    if children[idx] is node:
+      continue
+    children.remove(node)
+    children.insert(idx, node)
+    comm.uiRequestTask.emit(Task.MOVE_LEAVES, {'docID':node.id, 'stackOld':hierStackI, 'stackNew':hierStackI,
+                                               'childOld':node.childNum, 'childNew':idx,
+                                               'fileName':node.fPath.split('/')[-1]})
   return True

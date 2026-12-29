@@ -19,7 +19,7 @@ Guides for Testing and Debugging
 Notes for Windows Developers
 ----------------------------
 
-How to start Pasta ELN
+How to start PASTA-ELN
 ^^^^^^^^^^^^^^^^^^^^^^
 
 Anaconda

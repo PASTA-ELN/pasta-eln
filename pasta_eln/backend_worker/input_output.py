@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 import requests
-from anytree import Node
+from anytree import Node, PreOrderIter
 from pasta_eln import __version__, minisign
 from ..constants import DIR_META_FILE
 from ..text_tools.handle_dictionaries import flatten, isDocID
@@ -53,6 +53,7 @@ pasta2json:dict[str,Any] = {
 json2pasta:dict[str,Any] = {v:k for k,v in pasta2json.items() if v is not None}
 
 metadataFile = 'ro-crate-metadata.json'
+PASTA_NAMES  = ('PASTA-ELN', 'PASTA ELN')                  # publisher of own ELN files; second: before v3.3.0
 
 
 ##########################################
@@ -330,7 +331,7 @@ def importELN(backend:Backend, elnFileName:str, projID:str) -> tuple[str,dict[st
           logging.warning('Could not replace %s-entries using ids: %s', key, items)
       # convert to Pasta's style
       doc, elnID, children, dataType = json2pastaFunction(docS[0])
-      if (elnName == 'PASTA ELN' and elnID.startswith('http') and ':/' in elnID) or backend.cwd is None:
+      if (elnName in PASTA_NAMES and elnID.startswith('http') and ':/' in elnID) or backend.cwd is None:
         fullPath = None
       else:
         fullPath = backend.basePath/backend.cwd/elnID.split('/')[-1]
@@ -338,10 +339,17 @@ def importELN(backend:Backend, elnFileName:str, projID:str) -> tuple[str,dict[st
       archivePath = f'{dirName}/{elnID}'
       if fullPath is not None and dataType.lower() == 'file' and archivePath in elnFile.namelist() and \
                                   not [i for i in elnFile.infolist() if archivePath == i.filename][0].is_dir():
+        idx = 1
+        while fullPath.exists():                                                      # never overwrite a file
+          fullPath = fullPath.with_name(f'{PurePosixPath(elnID).stem}_{idx}{PurePosixPath(elnID).suffix}')
+          idx += 1
+        if doc['name'] == PurePosixPath(elnID).name:
+          doc['name'] = fullPath.name
+        doc['branch'] = [{'path':fullPath.relative_to(backend.basePath).as_posix(), 'show':[]}]# item can have other name
         with elnFile.open(archivePath) as source, open(fullPath, 'wb') as target:
           shutil.copyfileobj(source, target)
       # FOR ALL ELNs
-      if elnName == 'PASTA ELN':
+      if elnName in PASTA_NAMES:
         docType = doc['type']
       else:
         if dataType.lower()=='dataset':
@@ -627,10 +635,16 @@ def exportELN(backend:Backend, projectIDs:list[str], fileName:str, dTypes:list[s
 
     # for each project, append to graph
     masterParts = []
+    hidden:set[str]       = set()
+    unidentified:set[str] = set()
     for projectID in projectIDs:
       docProject = backend.db.getDoc(projectID)
       dirNameProject = docProject['branch'][0]['path']
-      listHier, _ = backend.db.getHierarchy(projectID, allItems=False)#error not handled since should not occur during export
+      allHier, _  = backend.db.getHierarchy(projectID, allItems=True)#error not handled since should not occur during export
+      listHier, _ = backend.db.getHierarchy(projectID, allItems=False)
+      listHier = listHier or allHier                                        # hidden project: export all items
+      hidden      |= {i.id for i in PreOrderIter(allHier)} - {i.id for i in PreOrderIter(listHier)}
+      unidentified|= {i.id for i in PreOrderIter(listHier) if i.docType[0]=='-' and '-' not in dTypes}
       processNode(listHier)
       masterParts.append(f'./{dirNameProject}/')
     dirNameProject = ''
@@ -737,12 +751,14 @@ def exportELN(backend:Backend, projectIDs:list[str], fileName:str, dTypes:list[s
   if verbose:
     with open(f'{fileName[:-3]}json', 'w', encoding='utf-8') as fOut:
       fOut.write(metadataJson)
+  omitted = ' and '.join(f'{len(ids)} {label} item(s)' for ids, label in
+                         ((hidden, 'hidden'), (unidentified, 'unidentified')) if ids)
   numDocTypes = sum(i['@type']=='DefinedTermSet' for i in graphMisc)
   return f'Success: exported {len(graph)} nodes and {numDocTypes} item types into file {fileName}. '\
     'Count of defined nodes: {n1}, count of undefined properties: {n2}, count of undefined others: {n3}'.format(
     n1=len(definedStr.split('\n')),
     n2=len(undefinedProperty.split('\n')),
-    n3=len(undefinedNonProperty.split('\n')))
+    n3=len(undefinedNonProperty.split('\n'))) + (f'\n\n{omitted} were not exported.' if omitted else '')
 
 
 def validateSignature(fileName:str) -> bool:

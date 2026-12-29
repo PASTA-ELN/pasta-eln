@@ -110,10 +110,8 @@ defaultUIState: dict[str, Any] = {
   'showHiddenProjects': True,
   'showHiddenListItems': True,
   'showHiddenProjectTreeItems': True,
-  'showDetailsAll': False,
   'showProjectDetails': True,
-  'sidebarWidth': 280,
-  'detailsWidth': 360,
+  'dockState': '',
 }
 
 defaultScanExcludePatterns = ['.*', 'trash_*', 'venv', 'env', '__pycache__', 'node_modules', 'dist', 'build',
@@ -123,7 +121,6 @@ defaultScanExcludePatterns = ['.*', 'trash_*', 'venv', 'env', '__pycache__', 'no
 #   within each: array of 3: description, default, all_choices
 configurationGUI: dict[str, Any] = {
   'general': {
-    'showHidden': ['Show hidden items by default', 'Yes', ['Yes','No']],
     'autosave': ['Autosave items in form', 'No', ['Yes', 'No']],
     'checkForUpdates': ['Check for updates on startup', 'Yes', ['Yes', 'No']],
     'spellcheckLanguage': ['Spellcheck language', 'English (en)',
@@ -141,7 +138,7 @@ configurationGUI: dict[str, Any] = {
     'loggingLevel': ['Logging level (more->less)', 'INFO', ['DEBUG', 'INFO', 'WARNING', 'ERROR']],
     'maxUploadSize': ['Maximum upload size', '100 MB', ['50 MB', '100 MB', '500 MB', '1 GB']],
     'maxExtractionDuration': ['Maximum duration of extractor', '1 min', ['10 sec', '1 min', '10 min']],
-    'maxExtractionMetadataSize': ['Maximum metadata size for User and Vendor', '64 kB', ['32 kB', '128 kB', '512 kB']],
+    'maxExtractionMetadataSize': ['Maximum metadata size for User and Vendor', '64 kB', ['32 kB', '64 kB', '128 kB', '512 kB']],
     'scanExcludePatterns': ['Scan exclusions (comma-separated)', defaultScanExcludePatterns, []],
   }
 }
@@ -194,7 +191,8 @@ Do you want to create an example project?
 
 This step helps to verify the installation and provides a helpful example for new users.
 
-!WARNING! This process will reset everything and thereby remove all content created since you installed PASTA-ELN.
+The project is added to the project group that is currently open; your other projects are not changed. If a
+project 'PASTAs Example Project' already exists, it is removed first and its folder is renamed to 'trash_…'.
 
 This step usually takes up to 20 sec, so please be patient. Sometimes, Linux reports that the program
 is not responding and asks whether to close or wait. Please wait.
@@ -221,13 +219,12 @@ One-letter item type shortcuts are assigned in the item type editor and can vary
 
 | Shortcut | Action |
 |---|---|
-| **F2** | Test extraction for the selected item |
-| **F4** | Download data from the eLabFTW (development mode) |
-| **F5** | Upload data to the eLabFTW |
-| **F8** | Open the item type editor |
-| **F9** | Restart PASTA-ELN |
-| **F12** | Capture a screenshot of the main window |
-| **Ctrl+?** | Verify database integrity |
+| **F4** | Download from the ElabFTW server (development mode) |
+| **F5** | Upload to the ElabFTW server |
+| **F8** | Item type editor |
+| **F9** | Restart application |
+| **F12** | Capture window screenshot |
+| **Ctrl+?** | Verify database |
 | **Ctrl+0** | Configuration |
 
 ### Dialog actions

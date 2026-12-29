@@ -312,19 +312,17 @@ class SqlLiteDB:
     cursor.execute('SELECT id, name, type FROM main')
     nodes = [{'id': row['id'], 'name': row['name'], 'type': row['type'].split('/')[0]} for row in cursor.fetchall()]
     nodeIDs = {node['id'] for node in nodes}
-    edges: list[dict[str, str]] = []
-    cursor.execute('SELECT id, stack FROM branches')
+    edges: set[tuple[str, str, str]] = set()
+    cursor.execute('SELECT stack FROM branches')
     for row in cursor.fetchall():
-      chain = [item for item in row['stack'].split('/') if item] + [row['id']]
-      edges.extend({'source': parent, 'target': child, 'kind': 'hierarchy'}
-                   for parent, child in zip(chain, chain[1:]) if parent in nodeIDs and child in nodeIDs)
+      chain = row['stack'].split('/')                                      # stack ends with the item's own id
+      if len(chain) > 1 and chain[-2] in nodeIDs and chain[-1] in nodeIDs:
+        edges.add((chain[-2], chain[-1], 'hierarchy'))
     cursor.execute('SELECT id, value FROM properties')
-    edges.extend({'source': row['id'], 'target': row['value'], 'kind': 'link'}
-                 for row in cursor.fetchall() if isDocID(row['value']) and row['value'] in nodeIDs)
-    projectIDs = [node['id'] for node in nodes if node['type'] == 'x0']
-    nodes.insert(0, {'id': '__project_group__', 'name': self.basePath.name or 'Project group', 'type': 'group'})
-    edges.extend({'source': '__project_group__', 'target': projectID, 'kind': 'hierarchy'} for projectID in projectIDs)
-    return {'nodes': nodes, 'edges': edges}
+    edges.update((row['id'], row['value'], 'link') for row in cursor.fetchall()
+                 if isDocID(row['value']) and row['value'] in nodeIDs and row['value'] != row['id'])
+    return {'nodes': nodes, 'edges': [{'source': source, 'target': target, 'kind': kind}
+                                      for source, target, kind in sorted(edges)]}
 
 
   def saveDoc(self, doc:dict[str,Any]) -> dict[str,Any]:
@@ -460,6 +458,7 @@ class SqlLiteDB:
     dataNew['client'] = tracebackString(False, f'updateDoc:{docID}')
     if 'edit' in dataNew:                                                                           #if delete
       dataNew = {'id':dataNew['id'], 'branch':dataNew['branch'], 'user':dataNew['user'], 'externalId':dataNew['externalId'], 'name':''}
+    dataNew.pop('_attachments', None)                                                   # have their own table
     changesDict:dict[str,Any]         = {}
     cursor = self.connection.cursor()
     cursor.row_factory = sqlite3.Row
@@ -601,8 +600,8 @@ class SqlLiteDB:
     return changesDict
 
 
-  def updateBranch(self, docID:str, branch:int, child:int, stack:list[str]=[],
-                   path:str | None='', **kwargs:str) -> tuple[str | None, str | None]:
+  def updateBranch(self, docID:str, branch:int, child:int, stack:list[str] | None=None,
+                   path:str | None='') -> tuple[str | None, str | None]:
     """
     Update document by updating the branch
 
@@ -610,9 +609,8 @@ class SqlLiteDB:
       docID (string):  id of document to change
       branch (int):  index of branch to change. If -1, then append to end. If -2, then delete
       child (int):  new number of child
-      stack (list):  new list of ids
-      path (str): new path; None is acceptable
-      kwargs (str): pathOld and stackOld can be used to identify branch to be updated
+      stack (list):  new list of ids; None = keep it
+      path (str): new path; None is acceptable; '' = keep it, but folder names include the child-number
 
     Returns:
       str, str: old path, new path
@@ -633,6 +631,7 @@ class SqlLiteDB:
       self.cursor.execute('SELECT idx FROM branches WHERE id=?', (docID,))
       idxOld = [i[0] for i in self.cursor.fetchall()]
       idxNew  = min(set(range(max(idxOld)+2)).difference(idxOld))
+      stack = stack or []
       show  = self.createShowFromStack(stack)
       self.cursor.execute(f"INSERT INTO branches VALUES ({', '.join(['?']*6)})",
                   [docID, idxNew, '/'.join(stack+[docID]), str(child), path, show])
@@ -640,37 +639,25 @@ class SqlLiteDB:
       return (None, None if path=='*' else path)
 
     # modify existing branch
-    params: tuple[str | int, ...]
-    if 'pathOld' in kwargs:
-      pathOld = kwargs['pathOld']
-      cmd, params = 'SELECT path, stack, show FROM branches WHERE path=?', (pathOld,)
-    elif 'stackOld' in kwargs:
-      stackOld = '/'.join(kwargs['stackOld'])
-      cmd, params = 'SELECT path, stack, show FROM branches WHERE stack=?', (stackOld,)
-    else:
-      cmd, params = 'SELECT path, stack, show FROM branches WHERE id=? AND idx=?', (docID, branch)
-    self.cursor.execute(cmd, params)
+    self.cursor.execute('SELECT path, stack, show FROM branches WHERE id=? AND idx=?', (docID, branch))
     reply = self.cursor.fetchone()
     if reply is None:
-      raise ValueError(f"FAILED AT: {cmd}")
+      raise ValueError(f'Item {docID} has no branch {branch}')
     pathOld, stackOld, showOld = reply
-    stack = stack or stackOld.split('/')[:-1]                                       # stack without current id
+    stack = stackOld.split('/')[:-1] if stack is None else stack                    # stack without current id
     if pathOld=='*':
       path = '*'
     elif path=='':
-      self.cursor.execute('SELECT type, name FROM main WHERE id=?', (docID,))
-      docType, name = self.cursor.fetchall()[0]
-      parentDir = Path(pathOld).parent
-      if docType.startswith('x'):
-        docTemp = {'name':name, 'type':[docType]}
-        name = createDirName(docTemp, child, parentDir)
-      path = (parentDir/name).as_posix()
+      path = pathOld
+      if docID[0]=='x':
+        parentDir = Path(pathOld).parent
+        path = (parentDir/createDirName(self.getDoc(docID), child, parentDir, self.basePath)).as_posix()
     show  = self.createShowFromStack(stack, showOld[-1])
-    self.cursor.execute('UPDATE branches SET stack=?, child=?, path=?, show=? WHERE path=? AND stack=?',
-                        ('/'.join(stack+[docID]), child, path, show, pathOld, stackOld))
+    self.cursor.execute('UPDATE branches SET stack=?, child=?, path=?, show=? WHERE id=? AND idx=?',
+                        ('/'.join(stack+[docID]), child, path, show, docID, branch))
     self.connection.commit()
     # move content: folder and data and write .json to disk
-    if pathOld!='*' and ':/' not in pathOld and path!='*' and path is not None:
+    if path not in (pathOld, '*', None) and pathOld!='*' and ':/' not in pathOld:
       if not (self.basePath/pathOld).exists() and (self.basePath/path).exists():
         logging.debug('sqlite:updateBranch: dont move since already good')
       elif not (self.basePath/pathOld).exists():
@@ -701,7 +688,7 @@ class SqlLiteDB:
     for (pathIOld, stackIOld, showIOld, docID, idx) in children:
       pathINew  = pathNew+pathIOld[len(pathOld):] if pathIOld!='*' and pathIOld.startswith(pathOld) else pathIOld
       stackINew = stackNew+stackIOld[len(stackOld):]                           if stackNew else stackIOld
-      showINew  = self.createShowFromStack(stackIOld.split('/'), showIOld[-1]) if stackNew else showIOld
+      showINew  = self.createShowFromStack(stackINew.split('/')[:-1], showIOld[-1]) if stackNew else showIOld
       updatedInfo.append((pathINew, stackINew, showINew, docID, idx))
     cmd = 'UPDATE branches SET path=?, stack=?, show=? WHERE id == ? and idx == ?'
     self.cursor.executemany(cmd, updatedInfo)
@@ -790,6 +777,22 @@ class SqlLiteDB:
     return
 
 
+  def stacksToLocations(self, stacks:pd.Series) -> pd.Series:
+    """Convert hierarchy stacks into human-readable locations of parent names
+
+    Args:
+      stacks (pd.Series): '/'-separated stacks that end with the item itself
+
+    Returns:
+      pd.Series: locations like 'Project / Folder'; empty for top-level items
+    """
+    parents = stacks.str.split('/').str[:-1]                                        # stack ends with the item
+    stackIDs = list({docID for stack in parents for docID in stack})
+    names = dict(self.cursor.execute(f"SELECT id, name FROM main WHERE id IN ({', '.join('?'*len(stackIDs))})",
+                                     stackIDs).fetchall())
+    return parents.map(lambda stack: ' / '.join(names.get(docID, docID) for docID in stack))
+
+
   def getView(self, thePath:str, startKey:str | None=None, preciseKey:str | None=None) -> pd.DataFrame:
     """
     Wrapper for getting view function
@@ -812,7 +815,8 @@ class SqlLiteDB:
     if viewType=='viewDocType':
       viewColumns = self.dataHierarchy(docType, 'view')
       viewColumns = viewColumns+['id'] if viewColumns and viewColumns != [''] else ['name','tags','comment','id']
-      textSelect = ', '.join([f'main.{i}' for i in viewColumns if i in MAIN_ORDER or i[1:] in MAIN_ORDER])
+      textSelect = ', '.join([f"main.{i.removeprefix('.')}" for i in viewColumns
+                              if i in MAIN_ORDER or i[1:] in MAIN_ORDER])
       cmd = f'SELECT {textSelect}, branches.show FROM main INNER JOIN branches USING(id) WHERE main.type LIKE ?'
       params: list[str] = [f'{docType}%']
       if not allFlag:
@@ -862,11 +866,7 @@ class SqlLiteDB:
           cmd += ' AND branches.stack LIKE ?'
           params.append(f'{startKey}%')
         dfBranches = pd.read_sql_query(cmd, self.connection, params=params).fillna('')
-        stacks = dfBranches['stack'].str.split('/').str[:-1]                        # stack ends with the item
-        stackIDs = list({docID for stack in stacks for docID in stack})
-        names = dict(self.cursor.execute(f"SELECT id, name FROM main WHERE id IN ({', '.join('?'*len(stackIDs))})",
-                                         stackIDs).fetchall())
-        dfBranches['location'] = stacks.map(lambda stack: ' / '.join(names.get(docID, docID) for docID in stack))
+        dfBranches['location'] = self.stacksToLocations(dfBranches['stack'])
         df = df.join(dfBranches.groupby('id')[['location']].agg(lambda x: ', '.join(i for i in x if i)))
       if metadataKeys := [column for column in viewColumns if column not in MAIN_ORDER+['tags', 'location']]:
         # links to other items show the name of the linked item
@@ -932,7 +932,9 @@ class SqlLiteDB:
             'FROM tags INNER JOIN main USING(id) INNER JOIN branches USING(id)'
       if not allFlag:
         cmd += r" WHERE NOT branches.show LIKE '%F%'"
-      return pd.read_sql_query(cmd, self.connection).fillna('')
+      df = pd.read_sql_query(cmd, self.connection).fillna('')
+      df['stack'] = self.stacksToLocations(df['stack'])
+      return df.rename(columns={'stack':'location'})
     elif viewType=='viewIdentify':
       if docType=='viewQR':
         if startKey is not None:
@@ -1154,9 +1156,10 @@ class SqlLiteDB:
     self.cursor.execute(cmd)
     res = self.cursor.fetchall()
     reply += outputString(outputStyle,'info', f'Number of documents: {len(res)}')
+    folderShow = {row[0]:row[5][-1] for row in res if row[0][0]=='x'}
     for row in res:
       try:
-        docID, docType, stack, path, child, _, name = row
+        docID, docType, stack, path, child, show, name = row
       except ValueError:
         reply+= check('error', f'Hierarchy entry (branch) has an unexpected format: {row} [dch03a]')
         continue
@@ -1172,7 +1175,12 @@ class SqlLiteDB:
                                                (docID,)))
       if not all(k.startswith('x-') for k in stack.split('/')[:-1]):
         reply+= check('error', f'Some parents of {item} are not folders: {stack} [dch03]')
-      if any(len(i)==0 for i in stack) and not docType.startswith('x0'):                    #if no inheritance
+      showNew = ''.join(folderShow.get(i, 'T') for i in stack.split('/')[:-1])+show[-1]
+      if show != showNew:
+        reply+= check('warning', f'Hidden state of {item} does not match its parents', 'adopt the hidden state of the '
+                      'parents', partial(self.cursor.execute, 'UPDATE branches SET show=? WHERE id=? AND stack=?',
+                                         (showNew, docID, stack)))
+      if '/' not in stack and not docType.startswith('x0'):                                 #if no inheritance
         if docType.startswith(('measurement','x')):
           reply+= check('warning', f'{item} has no parent [dch07]')
         elif not minimal:
@@ -1212,7 +1220,7 @@ class SqlLiteDB:
                   s (str): stack
                 """
                 tempDoc = {'name':n, 'type':['x0']}
-                pathNew = (lostAndFoundProjPath/createDirName(tempDoc, 0, lostAndFoundProjPath)).as_posix() \
+                pathNew = (lostAndFoundProjPath/createDirName(tempDoc, 0, lostAndFoundProjPath, self.basePath)).as_posix() \
                           if d.startswith('x-') else '*'
                 self.cursor.execute('UPDATE branches SET path=?, stack=? WHERE id=? AND stack=?',
                                     (pathNew, f'{lostAndFoundProjId}/{d}', d, s))

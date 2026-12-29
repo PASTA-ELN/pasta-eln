@@ -3,7 +3,7 @@ import logging
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QContextMenuEvent, QDropEvent, QMouseEvent, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox, QTreeView, QWidget
 from ...addons import callAddOn
@@ -11,7 +11,7 @@ from ...backend_worker.worker import Task
 from ..gui_actions import action
 from ..gui_communicate import Communicate
 from ..message_dialog import showMessage
-from .project_leaf_renderer import ProjectLeafRenderer
+from .project_leaf_renderer import MENU_BUTTON_MARGIN, MENU_BUTTON_SIZE, ProjectLeafRenderer
 
 SCROLL_SPEED = 25
 
@@ -37,6 +37,7 @@ class TreeView(QTreeView):
     super().__init__(parent)
     self.aParentWidget: Any = parent
     self.comm = comm
+    self.scrollTarget: QPersistentModelIndex | None = None           # scroll again once all heights are known
     self.setModel(model)
     self.setHeaderHidden(True)
     self.setStyleSheet(f'''
@@ -46,7 +47,6 @@ class TreeView(QTreeView):
     self.setIndentation(40)
     self.renderer = ProjectLeafRenderer(self, self.comm)
     self.setItemDelegate(self.renderer)
-    self.renderer.contextMenuRequested.connect(self.showContextMenu)
     self.viewport().setMouseTracking(True)
     self.setExpandsOnDoubleClick(False)
     self.setAcceptDrops(True)
@@ -59,13 +59,22 @@ class TreeView(QTreeView):
 
 
   def mousePressEvent(self, event:QMouseEvent) -> None:
-    """Notify the project view when the current item is clicked again
+    """Open the menu of the three-dots button; notify the project view when the current item is clicked again
       Args:
         event (QMouseEvent): Qt event being handled
     """
-    clickedIndex = self.indexAt(event.position().toPoint())
+    position = event.position().toPoint()
+    clickedIndex = self.indexAt(position)
+    itemClicked = event.button() == Qt.MouseButton.LeftButton and clickedIndex.isValid()
+    itemRect = self.visualRect(clickedIndex)
+    buttonRect = QRect(itemRect.right() - MENU_BUTTON_SIZE - MENU_BUTTON_MARGIN, itemRect.top() + MENU_BUTTON_MARGIN,
+                       MENU_BUTTON_SIZE, MENU_BUTTON_SIZE)
+    if itemClicked and buttonRect.contains(position):
+      # not when the button is released: Details opens first and moves the button away from the mouse
+      self.showContextMenu(clickedIndex, event.globalPosition().toPoint())
+      return
     # save the item that was previously selected
-    sameItem = event.button() == Qt.MouseButton.LeftButton and clickedIndex.isValid() and clickedIndex == self.currentIndex()
+    sameItem = itemClicked and clickedIndex == self.currentIndex()
     # update things
     super().mousePressEvent(event)
     if sameItem:
@@ -110,12 +119,12 @@ class TreeView(QTreeView):
         projectAddOnMenu = context.addMenu('Project add-ons')
         for label, description in projectAddOns.items():
           action(description, self, [Command.ADD_ON, label], projectAddOnMenu)
-    addItemMenu = context.addMenu('Add item')
-    addItemMenu.setEnabled(folder)
     if folder:
+      addItemMenu = context.addMenu('Add item')
       for docType, details in sorted(self.comm.docTypesTitles.items(), key=lambda item: item[1]['title'].casefold()):
         if not docType.startswith(('x', '-')):
           action(details['title'], self, [Command.ADD_ITEM, docType], addItemMenu)
+      action('Scan folder',                        self, [Command.SCAN],           context)
     context.exec(globalPos)
     return
 
@@ -133,6 +142,8 @@ class TreeView(QTreeView):
       self.comm.formDoc.emit({'type': [command[1]], '_hierStack': hierStack})
     elif command[0] is Command.ADD_CHILD:
       self.aParentWidget.addFolderAndEdit(hierStack)
+    elif command[0] is Command.SCAN:
+      self.comm.uiRequestTask.emit(Task.SCAN, {'docID':self.aParentWidget.projID, 'folderID':hierStack[-1]})
 
     elif command[0] is Command.ADD_SIBLING:
       self.aParentWidget.addFolderAndEdit(hierStack[:-1])
@@ -205,8 +216,9 @@ class TreeView(QTreeView):
       self.selectionModel().select(item.index(), QItemSelectionModel.SelectionFlag.ClearAndSelect |
                                    QItemSelectionModel.SelectionFlag.Rows)
       self.setCurrentIndex(item.index())
-      # scroll
-      QTimer.singleShot(100, lambda: self.scrollTo(item.index(), QAbstractItemView.ScrollHint.PositionAtCenter))
+      # scroll now and again when all item heights are known (ProjectLeafRenderer.onGetDoc)
+      self.scrollTarget = QPersistentModelIndex(item.index())
+      QTimer.singleShot(100, self, lambda: self.scrollTo(item.index(), QAbstractItemView.ScrollHint.PositionAtCenter))
     return
 
 
@@ -281,7 +293,9 @@ class TreeView(QTreeView):
           if docIDchild == sourceDocID:
             QMessageBox.critical(self, 'Drop error', 'You cannot drop this item here because a copy already exists.')
             return
+      self.aParentWidget.isDropping = True
       super().dropEvent(event)
+      self.aParentWidget.isDropping = False
     else:
       logging.error('Drop unknown data: %s', event.mimeData().formats(), exc_info=True)
     return
@@ -294,3 +308,4 @@ class Command(Enum):
   ADD_SIBLING      = 3
   SHOW_DETAILS     = 5
   ADD_ON           = 9
+  SCAN             = 10

@@ -4,14 +4,14 @@ from pasta_eln.ui.project.project import Project
 from .test_34_GUI_Form import getTable
 
 import logging, os, shutil, tempfile
-from urllib import request
+from urllib.request import urlretrieve
 from pasta_eln.backend_worker.backend import Backend
 from pasta_eln.backend_worker.worker import Task
 from pasta_eln.backend_worker.input_output import importELN
 from .helpers import waitForBackend, waitForWorker
 
 
-def test_simple(qtbot, caplog):
+def test_simple(qtbot, caplog, request):
   """Verify imports against the upstream ELN-format examples
 
   This intentionally downloads current upstream fixtures so format compatibility
@@ -29,6 +29,7 @@ def test_simple(qtbot, caplog):
     pass
 
   comm = Communicate('research')
+  request.addfinalizer(comm.shutdownBackendThread)
   waitForBackend(qtbot, comm)
   window = Project(comm)
   window.setMinimumSize(1024,800)
@@ -49,7 +50,7 @@ def test_simple(qtbot, caplog):
   for eln, urlSubPath in allELNs.items():
     elnFileName = f'{tempDir}/{eln}'
     if urlSubPath:
-      request.urlretrieve(f'{urlBase}{urlSubPath}', elnFileName)
+      urlretrieve(f'{urlBase}{urlSubPath}', elnFileName)
     print(f'\n\n{"="*30}\nStart with {eln} on {elnFileName}')
     projName = f'{eln[:-4]} Import'
     comm.uiRequestTask.emit(Task.ADD_DOC, {'docType':'x0', 'doc':{'name':projName}, 'hierStack':[]})
@@ -67,7 +68,6 @@ def test_simple(qtbot, caplog):
 
 
 
-  comm.shutdownBackendThread()
 
   errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
   assert not errors, f"Logging errors found: {[record.getMessage() for record in errors]}"

@@ -1,10 +1,8 @@
 """ Edit properties of a docType """
 import string
-from collections.abc import Callable
 from enum import Enum, auto
-import pandas as pd
+from typing import Any
 import qtawesome as qta
-from PySide6.QtCore import Slot
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 from ...constants import allIcons, reservedDocTypeShortcuts
@@ -15,22 +13,20 @@ from ..message_dialog import showMessage
 
 class DocTypeEditor(QDialog):
   """ Edit properties of a docType """
-  def __init__(self, comm:Communicate, docType:str, callback:Callable[[str,str],None] | None=None):
+  def __init__(self, comm:Communicate, docTypes:dict[str,tuple[str,str,str]], docType:str):
     """
     Initialization
 
     Args:
-      comm (Communicate): Shared communication object
-      docType (str): document type to select or edit
-      callback (Callable[[str, str], None] | None): optional completion callback
+      comm (Communicate): shared communication object
+      docTypes (dict): title, icon and shortcut of all item types
+      docType (str): item type to edit; empty for a new one
     """
     super().__init__()
-    self.comm = comm
-    self.comm.backendThread.worker.beSendSQL.connect(self.onGetData)
-    self.finished.connect(self._cleanup)
-    self.docType = docType
-    self.shortcuts:list[list[str]] = []
-    self.callback = callback
+    self.comm     = comm
+    self.docTypes = docTypes
+    self.docType  = docType
+    self.tasks:list[dict[str,Any]] = []                      # SQL tasks for SchemeEditor.change, after accept
     mainL = QVBoxLayout(self)
     mainL.setContentsMargins(SPACE.M, SPACE.M, SPACE.M, SPACE.M)
     mainL.setSpacing(SPACE.S)
@@ -49,37 +45,8 @@ class DocTypeEditor(QDialog):
     footerWidget.setLayout(footer)
     mainL.addWidget(footerWidget)
     self.saveShortcut = shortcut('Ctrl+Return', self, lambda: self.execute(Command.SAVE))
-    # initialize communication if needed
-    self.comm.uiSendSQL.emit([{'type':'get_df',
-                               'cmd':'SELECT docType, shortcut from docTypes'}])
-    if self.docType in self.comm.docTypesTitles:
-      self.comm.uiSendSQL.emit([{'type':'get_df',
-                                 'cmd':f'SELECT * from docTypes WHERE docType=="{self.docType}"'}])
-      self.initialData = None
-    else:
-      self.initialData = ['']*6
-      self.paint()
-
-
-  @Slot(str, pd.DataFrame)
-  def onGetData(self, cmd:str, data:pd.DataFrame) -> None:
-    """ Handle data received from backend worker
-    Args:
-      cmd (str): command that was sent to backend
-      data (pd.DataFrame): DataFrame containing the data
-    """
-    if cmd == 'SELECT docType, shortcut from docTypes':
-      self.shortcuts = [j for i,j in data.values.tolist() if len(j)==1 and i!=self.docType]
-    elif cmd.startswith('SELECT * from docTypes WHERE'):
-      self.initialData = data.values.tolist()[0]
-      self.paint()
-
-
-  def paint(self) -> None:
-    """ Paint the dialog with the initial data """
-    if self.initialData is None:
-      return
-    self.row1 = QLineEdit(self.initialData[0])
+    label, icon, key = docTypes.get(docType, ('','',''))
+    self.row1 = QLineEdit(docType)
     self.row1.setToolTip('Name of item type: lower case letters only. Must be unique.')
     if self.docType:
       self.row1.setDisabled(True)
@@ -87,9 +54,9 @@ class DocTypeEditor(QDialog):
       self.row1.setValidator(QRegularExpressionValidator(r'(^[a-wyz][\w\/]{3,}$)'))
     self.mainForm.addRow(QLabel('Item type name'), self.row1)
 
-    self.row2 = QLineEdit(self.initialData[2])
+    self.row2 = QLineEdit(label)
     self.row2.setToolTip('Label shown to users. Start with an uppercase letter and end with s, as in "Samples".')
-    self.mainForm.addRow(QLabel('Display label'), self.row2)
+    self.mainForm.addRow(QLabel('Label'), self.row2)
 
     row3W = QWidget(self)
     row3L = QHBoxLayout(row3W)
@@ -102,20 +69,21 @@ class DocTypeEditor(QDialog):
     # Label('icon:', 'h2', row3L)
     self.comboIcon = QComboBox()
     self.comboIcon.addItem('')
-    for icon in allIcons:
-      self.comboIcon.addItem(qta.icon(icon, scale_factor=1.5), icon)
-    self.comboIcon.setCurrentText(self.initialData[3])
+    for iIcon in allIcons + ([icon] if icon and icon not in allIcons else []):              # keep others, too
+      self.comboIcon.addItem(qta.icon(iIcon, scale_factor=1.5), iIcon)
+    self.comboIcon.setCurrentText(icon)
     row3L.addWidget(self.comboIcon)
     if self.docType.startswith('x'):
       self.comboIcon.setDisabled(True)
     self.mainForm.addRow(QLabel('Icon'), row3W)
 
-    self.row4 = QLineEdit(self.initialData[4])
+    self.row4 = QLineEdit(key)
     self.row4.setToolTip('One-letter shortcut used with Ctrl+. Must be unique and cannot be T or U.')
     if self.docType.startswith('x'):
       self.row4.setDisabled(True)
     else:
-      dataSet = set(string.ascii_lowercase).difference(self.shortcuts).difference(reservedDocTypeShortcuts)
+      shortcuts = [i[2] for iDocType, i in docTypes.items() if iDocType!=docType]
+      dataSet = set(string.ascii_lowercase).difference(shortcuts).difference(reservedDocTypeShortcuts)
       self.row4.setValidator(QRegularExpressionValidator(f'^[{"".join(dataSet)}]$'))
     self.mainForm.addRow(QLabel('Shortcut'), self.row4)
 
@@ -130,31 +98,28 @@ class DocTypeEditor(QDialog):
       self.reject()
     else:
       label    = self.row2.text()
-      if not label or label in [v['title'] for k,v in self.comm.docTypesTitles.items() if k!=self.docType]:
-        showMessage(self, 'Item type error', 'The display label is required and must be unique.', 'Critical')
+      if not label.strip() or label in [i[0] for docType, i in self.docTypes.items() if docType!=self.docType]:
+        showMessage(self, 'Item type error', 'The label is required and must be unique.', 'Critical')
         return
       icon     = '' if self.docType.startswith('x') else self.comboIcon.currentText()
       key      = '' if self.docType.startswith('x') else self.row4.text()
+      if key and not self.row4.hasAcceptableInput():
+        showMessage(self, 'Item type error', f'The shortcut "{key}" is reserved or used by another item type.', 'Critical')
+        return
       if self.docType:                                                               # update existing docType
-        self.comm.uiSendSQL.emit([{'type':'one',
-                                   'cmd':'UPDATE docTypes SET title=?, shortcut=?, icon=? WHERE docType=?',
-                                   'list':[label, key, icon, self.docType]}])
-        docType = self.docType
+        self.tasks = [{'type':'one', 'cmd':'UPDATE docTypes SET title=?, shortcut=?, icon=? WHERE docType=?',
+                       'list':[label, key, icon, self.docType]}]
       else:                                                  # create new docType, with default schema entries
-        docType = self.row1.text()
-        if not docType or docType in self.comm.docTypesTitles:
-          showMessage(self, 'Item type error', 'Item type name is not valid or already exists.', 'Critical')
+        if not self.row1.hasAcceptableInput() or self.row1.text() in self.docTypes:
+          showMessage(self, 'Item type error', 'The item type name exists already, or is not valid: it needs at least '
+                      'four letters, starts with a lower case letter and not with x.', 'Critical')
           return
-        self.comm.uiSendSQL.emit([{'type':'one', 'cmd':'INSERT INTO docTypes VALUES (?, ?, ?, ?, ?, ?)',
-                                   'list':[docType, '', label, icon, key, '']},
-                                  {'type':'one', 'cmd':'INSERT INTO docTypeSchema VALUES (?, ?, ?, ?, ?, ?, ?)',
-                                   'list':[docType, '', '0', 'name', '', '', '']},
-                                  {'type':'one', 'cmd':'INSERT INTO docTypeSchema VALUES (?, ?, ?, ?, ?, ?, ?)',
-                                   'list':[docType, '', '1', 'tags', '', '', '']},
-                                  {'type':'one', 'cmd':'INSERT INTO docTypeSchema VALUES (?, ?, ?, ?, ?, ?, ?)',
-                                   'list':[docType, '', '2', 'comment', '', '', '']}])
-        if self.callback is not None:
-          self.callback(label, docType)
+        self.docType = self.row1.text()
+        self.tasks = [{'type':'one', 'cmd':'INSERT INTO docTypes VALUES (?, ?, ?, ?, ?, ?)',
+                       'list':[self.docType, '', label, icon, key, '']},
+                      {'type':'many', 'cmd':'INSERT INTO docTypeSchema VALUES (?, ?, ?, ?, ?, ?, ?)',
+                       'list':[[self.docType, '', str(idx), name, '', '', '']
+                               for idx, name in enumerate(('name','tags','comment'))]}]
       self.accept()
     return
 
@@ -165,11 +130,6 @@ class DocTypeEditor(QDialog):
         command (Command): command emitted by the associated control
     """
     self.closeDialog(command is Command.SAVE)
-
-
-  def _cleanup(self, _result: int) -> None:
-    """Disconnect backend signals when the dialog closes"""
-    self.comm.backendThread.worker.beSendSQL.disconnect(self.onGetData)
 
 
 class Command(Enum):

@@ -14,45 +14,44 @@ from zipfile import ZipFile
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHeaderView, QLabel, QListWidget,
                                QListWidgetItem, QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
-from ...addons import waitForBackend
 from ..message_dialog import showMessage
 
 SCHEMA_COMPARE  = ['unit', 'mandatory', 'list']                          # field properties compared during import
-SCHEMA_CMD      = 'SELECT docType, class, idx, name, unit, mandatory, list FROM docTypeSchema'
 
 
 class ImportAction(Enum):
   """ Import actions for docTypes; the value is the label shown to the user """
   SKIP    = 'Skip'
   ADD     = 'Add'
-  MERGE   = 'Add missing fields'
+  MERGE   = 'Add missing properties'
   REPLACE = 'Replace'
 
 
-def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,str]]:
+def importDocTypes(widget:QWidget, schemas:dict[str,list[dict[str,Any]]], fileName:str='') -> list[dict[str,Any]] | None:
   """ Import docTypes from an ELN file, after a preview of the differences
 
   Args:
-    comm (Communicate): Shared communication object.
     widget (QWidget): parent widget
+    schemas (dict): present item types with their fields, which are rows of docTypeSchema
     fileName (str): ELN file whose items are imported next: no dialog if the docTypes do not differ; if empty, ask
 
   Returns:
-    list: docType and title of the imported docTypes; empty if nothing was imported
+    list: SQL tasks that import the docTypes, not executed yet; empty if there is nothing to import; None if the
+      user cancelled or the file cannot be read
   """
   withItems = bool(fileName)
   if not fileName:
-    fileName = QFileDialog.getOpenFileName(widget, 'Import item types from ELN', str(Path.home()),
+    fileName = QFileDialog.getOpenFileName(widget, 'Import item types from ELN file', str(Path.home()),
                                            'ELN file (*.eln)')[0]
   if not fileName:
-    return []
+    return None
   # read content from file
   try:
     with ZipFile(fileName) as elnFile:
       metadataFile = next(i for i in elnFile.namelist() if PurePosixPath(i).parts[1:]==('ro-crate-metadata.json',))
       graph = json.loads(elnFile.read(metadataFile))['@graph']
     nodes = {i['@id']:i for i in graph}
-    docTypeInfos = []                                                          # empty for ELN files of other ELNs
+    docTypeInfos:list[dict[str,Any]] = []                                  # empty for ELN files of other ELNs
     for node in graph:
       if node['@type']!='DefinedTermSet' or not node['@id'].startswith('#itemtype-') or not node.get('name') or \
          not node.get('identifier') or node['identifier'].startswith('x'):              # projects and folders
@@ -71,19 +70,11 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
                        {key:typeSettings.get(key,'') for key in ('icon','shortcut','view')} | {'fields':fields})
   except Exception as error:
     showMessage(widget, 'Cannot read ELN file', str(error), 'Critical')
-    return []
+    return None
   if not docTypeInfos:
     if not withItems:
       showMessage(widget, 'Nothing to import', 'This ELN file does not contain item types.')
     return []
-  # read information from PASTA-Database
-  _, schema = waitForBackend(comm.backendThread.worker.beSendSQL,
-                             lambda: comm.uiSendSQL.emit([{'type':'get_df', 'cmd':SCHEMA_CMD}]),
-                             lambda cmd, _: cmd==SCHEMA_CMD)
-  schemas:dict[str, list[dict[str,Any]]] = {docType:[] for docType in comm.docTypesTitles}
-  for row in schema.fillna('').to_dict('records'):
-    if row['docType'] in schemas and row['name']:
-      schemas[row['docType']].append(row)
   # compare with the project group
   comparison = []
   for docTypeInfo in docTypeInfos:
@@ -98,7 +89,7 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
     entry['added']   = [label[key] for key in new if key not in current]
     entry['removed'] = [label[key] for key in current if key not in new]
     entry['changed'] = [label[key] for key in new if key in current and
-                        any(new[key][i]!=current[key][i] for i in SCHEMA_COMPARE)]
+                        any(new[key][i]!=(current[key][i] or '') for i in SCHEMA_COMPARE)]
     if entry['added'] or entry['removed'] or entry['changed']:
       actions = [ImportAction.MERGE, ImportAction.REPLACE, ImportAction.SKIP] if entry['added'] else \
                 [ImportAction.SKIP, ImportAction.REPLACE]                           # the first is the default
@@ -108,7 +99,9 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
   if withItems and all(entry['status']=='identical' for entry in comparison):
     return []
   importDialog = DocTypeImportDialog(comparison)
-  if not importDialog.exec() or not importDialog.importActions:
+  if not importDialog.exec():
+    return None
+  if not importDialog.importActions:
     return []
   # SQL tasks; the dialog offers ADD only for new docTypes, MERGE and REPLACE only for existing ones
   tasks:list[dict[str,Any]] = []
@@ -146,15 +139,13 @@ def importDocTypes(comm:Any, widget:QWidget, fileName:str='') -> list[tuple[str,
                       field['PURL'])})
     missingLinks = {i['list'] for i in fields if i['list'] and ',' not in i['list']}.difference(
                     set(schemas) | {i['docType'] for i in docTypeInfos})
-    text = {ImportAction.ADD:'added', ImportAction.MERGE:f'{len(fields)} fields added',
+    text = {ImportAction.ADD:'added', ImportAction.MERGE:f'{len(fields)} properties added',
             ImportAction.REPLACE:'replaced'}[action]
     report.append(f'- {docTypeInfo["title"]}: {text}')
     if missingLinks:
       report.append(f'  - links to item types that do not exist: {", ".join(sorted(missingLinks))}')
-  comm.uiSendSQL.emit(tasks)
-  comm.start()                                                                               # reload docTypes
   showMessage(widget, 'Import item types', 'Imported item types:\n' + '\n'.join(report))
-  return [(i['docType'], i['title']) for i in docTypeInfos if i['docType'] in importDialog.importActions]
+  return tasks
 
 
 class DocTypeSelectDialog(QDialog):
@@ -171,7 +162,7 @@ class DocTypeSelectDialog(QDialog):
     self.selected:list[str] = []
     self.setWindowTitle('Export item types')
     mainL = QVBoxLayout(self)
-    mainL.addWidget(QLabel('Select the item types to export as ELN file'))
+    mainL.addWidget(QLabel('Select the item types to export as ELN file. Unsaved changes are not exported.'))
     self.listW = QListWidget()
     for docType, info in comm.docTypesTitles.items():
       if docType.startswith('x'):                                                       # projects and folders
@@ -212,9 +203,9 @@ class DocTypeImportDialog(QDialog):
     self.setWindowTitle('Import item types')
     self.setMinimumWidth(800)
     mainL = QVBoxLayout(self)
-    explanation = QLabel('Select what to import for each item type of the ELN file. "Add missing fields" keeps all '
-                         'existing fields unchanged. "Replace" also removes fields that are not in the ELN file and '
-                         'replaces the name, icon and shortcut of the item type.')
+    explanation = QLabel('Select what to import for each item type of the ELN file. "Add missing properties" keeps all '
+                         'existing properties unchanged. "Replace" also removes properties that are not in the ELN file '
+                         'and replaces the name, icon and shortcut of the item type.')
     explanation.setWordWrap(True)
     mainL.addWidget(explanation)
     # table
@@ -254,11 +245,11 @@ class DocTypeImportDialog(QDialog):
                if comboBox.currentData() is not ImportAction.SKIP}
     if replaced := [entry for entry in self.comparison if actions.get(entry['docType']) is ImportAction.REPLACE]:
       details = [f"- {entry['title']} ({entry['docType']}): " +
-                 (f"removes {', '.join(entry['removed'])}" if entry['removed'] else 'no field is removed')
+                 (f"removes {', '.join(entry['removed'])}" if entry['removed'] else 'no property is removed')
                  for entry in replaced]
-      answer = QMessageBox.question(self, 'Replace item types', 'Replace changes the name, icon, shortcut, fields and '
+      answer = QMessageBox.question(self, 'Replace item types', 'Replace changes the name, icon, shortcut, properties and '
                                     'descriptions of these item types to those of the ELN file, and removes the '
-                                    'fields that are not in the ELN file. The values of existing items are kept.\n\n' +
+                                    'properties that are not in the ELN file. The values of existing items are kept.\n\n' +
                                     '\n'.join(details) + '\n\nReplace these item types?',
                                     defaultButton=QMessageBox.StandardButton.No)
       if answer != QMessageBox.StandardButton.Yes:

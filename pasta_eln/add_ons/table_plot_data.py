@@ -149,9 +149,9 @@ class DataAnalyse(QDialog):
       self.graph.axes.plot(x, y, label=label)
     self.graph.axes.legend()
     xMin = None if self.xAxisMin.text()=='' or not isFloat(self.xAxisMin.text()) else float(self.xAxisMin.text())
-    xMax = None if self.xAxisMax.text()=='' or not isFloat(self.xAxisMin.text()) else float(self.xAxisMax.text())
-    yMin = None if self.yAxisMin.text()=='' or not isFloat(self.xAxisMin.text()) else float(self.yAxisMin.text())
-    yMax = None if self.yAxisMax.text()=='' or not isFloat(self.xAxisMin.text()) else float(self.yAxisMax.text())
+    xMax = None if self.xAxisMax.text()=='' or not isFloat(self.xAxisMax.text()) else float(self.xAxisMax.text())
+    yMin = None if self.yAxisMin.text()=='' or not isFloat(self.yAxisMin.text()) else float(self.yAxisMin.text())
+    yMax = None if self.yAxisMax.text()=='' or not isFloat(self.yAxisMax.text()) else float(self.yAxisMax.text())
     self.graph.axes.set_xlabel(self.xAxisLabel.text() or self.xAxisCB.currentText())
     self.graph.axes.set_ylabel(self.yAxisLabel.text() or self.yAxisCB.currentText())
     self.graph.axes.set_xlim(left=xMin, right=xMax)
@@ -180,17 +180,18 @@ def main(comm, df, widget, parameter={}):
         bool: success
     """
     # no cleaning needed since we only use id and path columns
-    data = []
+    rows, data = [], []                                 # only files with data, such that names and data match
     for _, row in df.iterrows():
         res = callDataExtractor(row['docID'], comm)
         if res is None:
             continue
         # Here you can process the extracted data further, e.g., plot it
         if isinstance(res, pd.DataFrame):
+            rows.append(row)
             data.append(res)
         else:
             print(f"Extracted data is not a DataFrame. {row['path']}")
     if data:
-        dataAnalyse = DataAnalyse(df, data, widget)
+        dataAnalyse = DataAnalyse(pd.DataFrame(rows), data, widget)
         dataAnalyse.exec()
     return True

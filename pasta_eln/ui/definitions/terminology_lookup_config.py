@@ -12,6 +12,7 @@ lookupConfig:list[dict[str, Any]] = []
 lookupConfig.append({
     'name': 'wikipedia',
     'url': 'https://en.wikipedia.org/w/rest.php/v1/search/page',
+    'server_error_retries': 2,                                    # search is occasionally too busy: error 500
     'search_term_key': 'q',
     'request_params': {
       'q': 'searchTerm',

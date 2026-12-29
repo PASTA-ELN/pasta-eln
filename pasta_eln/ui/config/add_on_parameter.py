@@ -1,30 +1,26 @@
 """ Main class of config tab on parameters (e.g. API keys) for add-ons """
-from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from PySide6.QtWidgets import QApplication, QDialog, QGroupBox, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QGroupBox, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 from ...addons import loadNamedModule
-from ...configuration_file import saveConfiguration
 from ..gui_communicate import Communicate
-from ..gui_style import SPACE, Button, ButtonStyle, Label, shortcut
+from ..gui_style import SPACE, Button, Label
 from ..message_dialog import showMessage
+from .tab import ConfigurationTab
 
 
-class ConfigurationAddOnParameter(QDialog):
-  """ Main class of config tab on authors
+class ConfigurationAddOnParameter(ConfigurationTab):
+  """ Main class of config tab on parameters for add-ons
   """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[bool],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): Shared communication object
-      callbackFinished (function): callback function to call upon end
     """
-    super().__init__()
-    self.comm = comm
-    self.callbackFinished = callbackFinished
+    super().__init__(comm)
     mainL = QVBoxLayout(self)
     mainL.setContentsMargins(SPACE.S, 0, 0, 0)
     Label('Define add-on parameters','h2',mainL)
@@ -43,7 +39,7 @@ class ConfigurationAddOnParameter(QDialog):
             groupLayout = QVBoxLayout(groupbox)
             self.allGroupBoxes.append((addOnType, name, groupbox, groupLayout))
 
-    #final button box
+    #scan button
     mainL.addStretch(1)
     footerW = QWidget()
     buttonLineL = QHBoxLayout(footerW)
@@ -53,10 +49,6 @@ class ConfigurationAddOnParameter(QDialog):
     tooltip = 'Scan files to find parameters. Takes time.'
     self.scanBtn = Button('Scan', self, [Command.SCAN], buttonLineL, tooltip=tooltip)
     buttonLineL.addStretch(1)
-    self.cancelBtn = Button('Cancel', self, [Command.CANCEL], buttonLineL, tooltip='Discard changes')
-    self.saveBtn   = Button('Save', self, [Command.SAVE], buttonLineL, tooltip='Save changes',
-                          style=ButtonStyle.HIGHLIGHTED)
-    self.saveShortcut = shortcut('Ctrl+Return', self, lambda: self.execute([Command.SAVE]))
 
 
   def execute(self, command:list[Any]) -> None:
@@ -66,21 +58,8 @@ class ConfigurationAddOnParameter(QDialog):
     Args:
       command (list[str]): command to execute
     """
-    if command[0] is Command.CANCEL:
-      self.reject()
-      self.callbackFinished(False)
-    elif command[0] is Command.SAVE:
-      apiKeys = self.comm.configuration.get('addOnParameter',{})
-      for _, name, param, lineEdit in self.allLineEdits:
-        if name not in apiKeys:
-          apiKeys[name] = {}
-        apiKeys[name][param] = lineEdit.text()
-      self.comm.configuration['addOnParameter'] = apiKeys
-      saveConfiguration(self.comm.configuration)
-      self.accept()
-      self.callbackFinished(False)
-    elif command[0] is Command.SCAN:
-      self.allLineEdits = []
+    if command[0] is Command.SCAN:
+      self.scanBtn.setEnabled(False)                          # a second scan would show every parameter twice
       for addonType, name, groupbox, groupLayout in self.allGroupBoxes:
         QApplication.processEvents()                                                        # Force GUI update
         try:
@@ -96,7 +75,8 @@ class ConfigurationAddOnParameter(QDialog):
             barL.setSpacing(SPACE.M)
             groupLayout.addWidget(barW)
             Label(f'{name}.py: {param}', 'h4', barL, tooltip=tooltip)
-            lineEdit = QLineEdit()                                           # pylint: disable=qt-local-widget
+            stored = self.comm.configuration.get('addOnParameter',{}).get(name,{}).get(param,'')
+            lineEdit = QLineEdit(stored)                                     # pylint: disable=qt-local-widget
             lineEdit.setEchoMode(QLineEdit.EchoMode.Password)
             barL.addWidget(lineEdit)
             if helpText:
@@ -109,8 +89,21 @@ class ConfigurationAddOnParameter(QDialog):
     return
 
 
+  def save(self, configuration:dict[str,Any]) -> str:
+    """
+    Store the entries
+
+    Args:
+      configuration (dict): configuration to change
+
+    Returns:
+      str: reason for a restart; empty if none is required
+    """
+    for _, name, param, lineEdit in self.allLineEdits:
+      configuration.setdefault('addOnParameter',{}).setdefault(name,{})[param] = lineEdit.text()
+    return ''
+
+
 class Command(Enum):
   """ Commands used in this file """
-  SCAN        = 1
-  SAVE        = 2
-  CANCEL      = 3
+  SCAN = 1

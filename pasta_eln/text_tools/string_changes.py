@@ -147,25 +147,28 @@ def camelCase(text:str) -> str:
   return re.sub(r'(_|-)+', ' ', text).title().replace(' ','').replace('*','')
 
 
-def createDirName(doc:dict[str,Any], thisChildNumber:int, parentDir:Path) -> str:
+def createDirName(doc:dict[str,Any], thisChildNumber:int, parentDir:Path, basePath:Path) -> str:
   """ create directory-name by using camelCase and a prefix
 
   Args:
       doc (dict): document with all information
       thisChildNumber (int): number of myself
-      parentDir (Path): parent directory where the new directory should be created
+      parentDir (Path): parent directory where the new directory should be created; relative to basePath or absolute
+      basePath (Path): root of the data folder
 
   Returns:
     string: directory name with leading number
   """
   name = camelCase(doc['name']) if doc['type'][0] == 'x0' else \
          f'{thisChildNumber:03d}_{camelCase(doc["name"])}'
-  if 'branch' in doc and name in [i['path'].split('/')[-1] for i in doc['branch']]:#only change if not the same name as before
-    logging.debug('createDirName: %s used', name)
-    return name
+  for branch in doc.get('branch', []):             # keep the present directory, incl. its number to be unique
+    path = Path(branch['path'])
+    if basePath/path.parent == basePath/parentDir and re.fullmatch(rf'{re.escape(name)}(_\d\d+)?', path.name):
+      logging.debug('createDirName: %s used', path.name)
+      return path.name
   idx = 0
   nameTest = name
-  while (parentDir/nameTest).exists():
+  while (basePath/parentDir/nameTest).exists():
     idx += 1
     nameTest = f'{name}_{idx:02d}'
   logging.debug('createDirName: %s created', nameTest)

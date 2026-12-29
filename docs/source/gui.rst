@@ -35,26 +35,28 @@ The following table gives the shortest route to the most common tasks.
 
    Goal,Where to find it
    Add a project,Click **+** in the Projects area
-   Add a folder,Use **Add subfolder** or the project-tree context menu
+   Add a folder,Use **Add child folder** or the project-tree context menu
    Add an item,Use the project-tree context menu: **Add item**
-   Import files,Use **Project > Import file(s)** or drag files onto a folder
-   Scan files,Use the project **More > Scan** menu
-   Edit metadata,Select an item and choose **Edit** in the Details pane
-   Configure data types,Use **Project group > Configure > Item type editor**
+   Add files,Use **Project > Add files…** or drag files onto a folder
+   Scan files,Use **More > Scan project** or **Scan folder** in the project-tree context menu
+   Edit metadata,Select an item and click **Edit** in the Details pane
+   Configure item types,Use **Project group > Configure > Item type editor**
    Configure definitions,Use **Project group > Configure > Definitions editor**
-   Publish a project,Use **Project > Upload to repository**
+   Publish a project,Use **Project > Upload project to repository**
 
 Project visibility and files
 ----------------------------
 
-The **Display** menu in the project view controls whether hidden items and
+The **View** menu in the project view controls whether hidden items and
 project details are shown, and whether the hierarchy is displayed compactly or
 in full. The **More** menu also contains project editing and project-specific
 add-ons.
 
 Files can be imported directly into a selected folder by drag-and-drop. The
-project **Scan** action checks the project directory for files and folders that
+**More > Scan project** action checks the project directory for files and folders that
 are not yet represented in the database and runs applicable extractors.
+To scan only one folder and its subfolders, right-click it in the project tree
+and select **Scan folder**.
 
 To show additional interface controls, open **Other > Configuration > Interface**
 and set **Interface detail level** to **Advanced**. The default level keeps
@@ -65,10 +67,10 @@ Important and advanced actions
 
 Some operations affect stored data or external services:
 
-* **Project > Delete current project** permanently removes the project from the
+* **Project > Remove current project…** permanently removes the project from the
   database and should be used only after checking the project selection.
-* **Project group > Synchronize** exchanges data with a configured elabFTW
-  server. The available send/get actions depend on the installation.
+* **Project group > Synchronize** exchanges data with a configured ElabFTW
+  server. The available upload/download actions depend on the installation.
 * **Other > Configuration > Repository** stores and verifies Zenodo or Dataverse
   connection details. The upload dialog allows the metadata and item types to
   be reviewed before uploading.
@@ -89,9 +91,10 @@ Skipping folders during scans
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Advanced users can prevent a folder and its contents from being processed by
-the project scanner. Select the folder, open **Details > Actions**, and choose
+the project scanner. Select the folder, open **Details > Actions**, and select
 **Exclude folder from scans**. PASTA-ELN creates a marker file named
 ``.pastaELN_ignore`` in that folder. The marker affects future scans only.
+The title in the Details pane shows ⊘ while the folder is excluded.
 Entries already present in the database
 are retained while the folder is excluded.
 
@@ -101,14 +104,19 @@ Configuration
 Open **Other > Configuration** to change the following:
 
 * **Project group**: local data paths, add-on paths, common folders, and
-  optional elabFTW settings.
-* **Interface**: theme, interface detail level, hidden-item behavior, window
-  sizes, logging, upload, and extractor limits. The **Advanced** detail level
-  reveals less commonly used interface and configuration options.
+  optional ElabFTW settings.
+* **Interface**: color style, interface detail level, image size and item height,
+  logging, upload, and extractor limits. The **Advanced** detail level reveals less commonly used interface and configuration options.
 * **Author**: author and organization information used in metadata.
-* **Repository**: Zenodo and Dataverse URLs, API keys, and Dataverse selection.
+* **Repository**: Zenodo and Dataverse server addresses, API keys, and sub-dataverse.
 * **Add-on parameters**: settings required by installed add-ons.
-* **Setup**: installation repair, shortcut creation, and example data.
+
+**Save** stores the changes of all tabs, **Cancel** discards them. Entries with a
+**Verify** button can only be saved after they were verified successfully. To
+remove a server, empty its address and API key.
+
+**Other > Developer tools > Setup** offers installation repair, shortcut creation,
+and example data.
 
 The **Item type editor** and **Definitions editor** are intended for users who
 maintain a project group's data structure. Changes to these settings affect

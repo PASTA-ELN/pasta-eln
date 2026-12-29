@@ -37,8 +37,7 @@ class UploadGUI(QDialog):
     self.leKeywords                    = QLineEdit()
     self.leCategory                    = QLineEdit()
     self.leAdditional                  = QLineEdit()
-    self.allDocTypes:list[list[str]]   = []
-    self.allCheckboxes:list[QCheckBox] = []
+    self.allCheckboxes:dict[str,QCheckBox] = {}                                            # docType: checkbox
 
     if not self.comm.projectID:
       showMessage(self, 'Repository upload error', 'Open a project before uploading.', 'Critical')
@@ -82,7 +81,7 @@ class UploadGUI(QDialog):
     self.leTitle.setMinimumWidth(400)
     leftSide.addWidget(self.leTitle, 1, 1)
     leftSide.addWidget(QLabel('Description'), 2, 0)
-    self.leDescription = QLineEdit(self.docProject['comment'])
+    self.leDescription = QLineEdit(self.docProject.get('', {}).get('objective', [''])[0])
     leftSide.addWidget(self.leDescription, 2, 1)
     leftSide.addWidget(QLabel('Keywords'), 3, 0)
     self.leKeywords = QLineEdit(', '.join(self.docProject['tags']))
@@ -98,8 +97,7 @@ class UploadGUI(QDialog):
     separator.setFrameShadow(QFrame.Shadow.Sunken)
     center.addWidget(separator)
 
-    self.allDocTypes = [[k,v['title']] for k,v in self.comm.docTypesTitles.items()]
-    projectString = ', '.join(i[1] for i in self.allDocTypes if i[0].startswith('x'))
+    projectString = ', '.join(v['title'] for k,v in self.comm.docTypesTitles.items() if k.startswith('x'))
     rightSideW = QWidget(self)
     rightSide = QVBoxLayout(rightSideW)
     rightSide.setSpacing(SPACE.M)
@@ -107,15 +105,15 @@ class UploadGUI(QDialog):
     center.addWidget(rightSideW)
     rightSide.setAlignment(Qt.AlignTop)                                           # type: ignore[attr-defined]
     Label('Include item types','h2', rightSide)
-    self.allCheckboxes = [QCheckBox(projectString, self)]
-    self.allCheckboxes[0].setChecked(True)
-    self.allCheckboxes[0].setDisabled(True)
-    rightSide.addWidget(self.allCheckboxes[0])
-    for i in self.allDocTypes:
-      if not i[0].startswith('x') and '/' not in i[0]:
-        checkbox = QCheckBox(i[1], self)                                     # pylint: disable=qt-local-widget
+    projects = QCheckBox(projectString, self)                                # pylint: disable=qt-local-widget
+    projects.setChecked(True)
+    projects.setDisabled(True)
+    rightSide.addWidget(projects)
+    for docType, value in self.comm.docTypesTitles.items():
+      if not docType.startswith('x') and '/' not in docType:
+        checkbox = QCheckBox(value['title'], self)                           # pylint: disable=qt-local-widget
         checkbox.setChecked(True)
-        self.allCheckboxes.append(checkbox)
+        self.allCheckboxes[docType] = checkbox
         rightSide.addWidget(checkbox)
 
     #final button box
@@ -125,10 +123,10 @@ class UploadGUI(QDialog):
     buttonLineL.setContentsMargins(0, 0, 0, 0)
     self.mainL.addWidget(buttonLineW)
     buttonLineL.addStretch(1)
-    if 'zenodo' in repositories and 'url' in repositories['zenodo']:
+    if repositories.get('zenodo', {}).get('url'):
       Button('Upload to Zenodo', self, (Command.UPLOAD, True), buttonLineL,
              style=ButtonStyle.HIGHLIGHTED)
-    if 'dataverse' in repositories and 'url' in repositories['dataverse']:
+    if repositories.get('dataverse', {}).get('url'):
       Button('Upload to Dataverse', self, (Command.UPLOAD, False), buttonLineL,
              style=ButtonStyle.HIGHLIGHTED)
     Button('Cancel', self, (Command.CANCEL,), buttonLineL, tooltip='Discard changes')
@@ -146,17 +144,22 @@ class UploadGUI(QDialog):
     elif command[0] is Command.UPLOAD:
       assert len(command) == 2
       # collect docTypes and create ELN
-      docTypes = [i.text() for i in self.allCheckboxes if i.isChecked() and ', ' not in i.text()]
+      docTypes = [docType for docType, checkbox in self.allCheckboxes.items() if checkbox.isChecked()]
+      try:
+        additional = json.loads(self.leAdditional.text())
+      except json.JSONDecodeError as e:
+        showMessage(self, 'Upload error', f'"Additional" has to be valid JSON, e.g. {{}}: {e}')
+        return
       # collect metadata and save parts of it
       metadata = {'title': self.leTitle.text(),
                   'description': self.leDescription.text(),
                   'keywords': [i.strip() for i in self.leKeywords.text().split(',') if i.strip()],
                   'category': self.leCategory.text(),
-                  'additional': json.loads(self.leAdditional.text()),
+                  'additional': additional,
                   'author': self.comm.configuration['authors'][0]}
       repositories = self.comm.configuration.setdefault('repositories', {})
       repositories['category'] = self.leCategory.text()
-      repositories['additional'] = json.loads(self.leAdditional.text())
+      repositories['additional'] = additional
       saveConfiguration(self.comm.configuration)
       self.comm.uiRequestTask.emit(Task.SEND_REPOSITORY, {'projID': self.comm.projectID, 'docTypes': docTypes,
                 'uploadZenodo':command[1], 'repositories': repositories, 'metadata': metadata})

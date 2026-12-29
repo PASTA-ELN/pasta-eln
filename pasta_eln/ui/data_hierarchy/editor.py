@@ -1,13 +1,16 @@
 """ dialog to edit docType schema """
+import sqlite3
 from enum import Enum
 from functools import partial
 from pathlib import Path
+from typing import Any
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import QAbstractItemModel, QModelIndex, Slot
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QMessageBox, QTabBar,
-                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
-from ...backend_worker.sqlite import DOC_TYPE_SCHEMA
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QMessageBox,
+                               QStyledItemDelegate, QTabBar, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+                               QWidget)
+from ...backend_worker.sqlite import DOC_TYPE_SCHEMA, MAIN_ORDER
 from ...backend_worker.worker import Task
 from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button, ButtonStyle, Label
@@ -23,10 +26,16 @@ from .name_column_delegate import NameColumnDelegate
 #                0       1            2      3           4      5         6
 COLUMN_NAMES = ['name','description','unit','mandatory','item list','free list','move up','remove']
 COLUMN_WIDTH = [100,   250,          60,    80,         150,        200,        60,       50]
+# tables of the working copy and their primary keys
+TABLES = {'docTypes':'docType', 'docTypeSchema':'docType, class, idx', 'definitions':'key'}
+INSERT_SCHEMA = f"INSERT INTO docTypeSchema VALUES ({', '.join(['?']*len(DOC_TYPE_SCHEMA))})"
 
 
 class SchemeEditor(QDialog):
-  """ dialog to edit docType schema """
+  """ dialog to edit docType schema
+
+  All changes are done in a working copy in memory and recorded. Save repeats them in the project group.
+  """
   def __init__(self, comm:Communicate):
     """
     Initialization
@@ -39,12 +48,10 @@ class SchemeEditor(QDialog):
     self.comm.backendThread.worker.beSendSQL.connect(self.onGetData)
     self.finished.connect(self._cleanup)
     self.docType = ''
-    self.docLabel= ''
-    self.cmd     = ''
-    self.df      = pd.DataFrame()
-    self.parentRows = pd.DataFrame()           # schema of the nearest parent type: subtypes have all its rows
-    self.inherited:set[tuple[str,str]] = set()                                   # (group, name) of parentRows
-    self.docTypesLabels = [(k,v['title']) for k,v in self.comm.docTypesTitles.items()]
+    self.labels:dict[str,str] = {}                                                     # docType: unique label
+    self.inherited:set[tuple[str,str]] = set()                      # (group, name) of the nearest parent type
+    self.workingCopy = sqlite3.connect(':memory:')                            # has all changes of this dialog
+    self.tasks:list[dict[str,Any]] = []                             # the same changes, to be repeated on save
     self.closeButtons:list[Button] = []                                                # close buttons of tabs
     self.setWindowTitle('Item type editor')
 
@@ -55,7 +62,6 @@ class SchemeEditor(QDialog):
     mainL.setContentsMargins(SPACE.M, SPACE.M, SPACE.M, SPACE.M)
     mainL.setSpacing(SPACE.S)
     Label('Item type editor', 'h1', mainL)
-    Label('Changes to an item type are saved immediately.', 'h3', mainL)
     docTypeW = QWidget(self)
     docTypeL = QHBoxLayout(docTypeW)
     docTypeL.setSpacing(SPACE.S)
@@ -63,7 +69,7 @@ class SchemeEditor(QDialog):
     mainL.addWidget(docTypeW)
     Label('Item type:', '', docTypeL)
     self.selectDocType = QComboBox()
-    self.selectDocType.currentTextChanged.connect(self.changeDocType)
+    self.selectDocType.currentIndexChanged.connect(self.changeDocType)
     self.selectDocType.setStyleSheet(self.comm.palette.get('secondaryText','color'))
     docTypeL.addWidget(self.selectDocType)
     docTypeL.addStretch(1)
@@ -81,11 +87,7 @@ class SchemeEditor(QDialog):
     self.tabW.tabBarDoubleClicked.connect(self.renameTab)
     self.tabW.tabBarClicked.connect(self.createNewTab)
     mainL.addWidget(self.tabW, stretch=10)
-    self.nameColumnDelegates     :list[NameColumnDelegate]      = []
-    self.mandatoryColumnDelegates:list[MandatoryColumnDelegate] = []
-    self.listItemDelegates       :list[ListItemDelegate]        = []
-    self.listFreeDelegates       :list[ListFreeDelegate]        = []
-    self.iconButtonDelegates     :list[IconButtonDelegate]      = []
+    self.delegates:list[QStyledItemDelegate] = []                                       # Qt does not own them
     self.newWidget = QTableWidget()
     # Final actions
     mainL.addStretch(1)
@@ -95,8 +97,7 @@ class SchemeEditor(QDialog):
     Button('Save', self, Command.SAVE, footer, style=ButtonStyle.HIGHLIGHTED)
     mainL.addLayout(footer)
     #initialize
-    _ = [self.selectDocType.addItem(v,k) for k,v in self.docTypesLabels]
-    self.selectDocType.setCurrentIndex(0)
+    self.comm.uiSendSQL.emit([{'type':'get_df', 'cmd':f'SELECT * FROM {table}'} for table in TABLES])
     return
 
 
@@ -107,154 +108,178 @@ class SchemeEditor(QDialog):
       cmd (str): command that was sent
       data (pd.DataFrame): DataFrame containing the data
     """
-    if cmd==self.cmd:                               # Get one docType and its parent types, add inherited rows
-      parents = data[data['docType']!=self.docType]
-      if not parents.empty:                             # nearest parent type already contains all higher ones
-        parents = parents[parents['docType']==max(parents['docType'], key=len)]
-      self.parentRows = parents
-      self.inherited = set(zip(parents['class'], parents['name']))
-      own = data[data['docType']==self.docType]
-      missing = _missingRows(own, parents, self.docType)
-      if not missing.empty:                                                  # save inherited rows immediately
-        self.comm.uiSendSQL.emit([{'type':'df', 'table':'docTypeSchema', 'df':missing[DOC_TYPE_SCHEMA]}])
-      self.df = pd.concat([own, missing])
-      self.paint()
+    table = cmd.removeprefix('SELECT * FROM ')
+    if table not in TABLES:
+      return
+    data.to_sql(table, self.workingCopy, index=False, dtype='str')
+    self.workingCopy.execute(f'CREATE UNIQUE INDEX key_{table} ON {table} ({TABLES[table]})')
+    if table == list(TABLES)[-1]:
+      self.loadDocTypes('')
 
 
-  def changeDocType(self, label:str) -> None:
-    """ Change the item / document type
+  def change(self, tasks:list[dict[str,Any]]) -> None:
+    """ Change the working copy, and record the changes
 
     Args:
-      label (str): label of item / document type
+      tasks (list): SQL tasks as in BackendWorker.executeSQL, but only 'one' and 'many'
     """
-    # get data frame
-    if not label:
-      return
-    if self.docType:
-      self.finishDocType()
-    self.docLabel= label
-    self.delButton.setEnabled(not str(self.selectDocType.currentData()).startswith('x'))     # project, folder
-    fittingDocTypes = [k for k,v in self.docTypesLabels if v==label]
-    self.docType = fittingDocTypes[0]
-    parts = self.docType.split('/')
-    docTypes = ', '.join(f'"{"/".join(parts[:i])}"' for i in range(1, len(parts)+1)) # itself and parent types
-    self.cmd = 'SELECT docTypeSchema.docType, docTypeSchema.class, docTypeSchema.idx, docTypeSchema.name, '\
-          'docTypeSchema.unit, docTypeSchema.mandatory, docTypeSchema.list, definitions.long '\
-          'FROM docTypeSchema LEFT JOIN definitions ON definitions.key = (docTypeSchema.class || "." || docTypeSchema.name) '\
-          f'WHERE docTypeSchema.docType IN ({docTypes})'
-    self.comm.uiSendSQL.emit([{'type':'get_df', 'cmd':self.cmd}])
+    for task in tasks:
+      if task['type'] == 'many':
+        self.workingCopy.executemany(task['cmd'], task['list'])
+      else:
+        self.workingCopy.execute(task['cmd'], task['list'])
+    self.tasks += tasks
+
+
+  def readSchema(self) -> pd.DataFrame:
+    """ Read the properties of all item types from the working copy
+
+    Returns:
+      pd.DataFrame: columns of docTypeSchema, and description
+    """
+    df = pd.read_sql_query('SELECT docTypeSchema.*, definitions.long AS description FROM docTypeSchema LEFT JOIN '
+                           'definitions ON definitions.key = (docTypeSchema.class || "." || docTypeSchema.name)',
+                           self.workingCopy).fillna('')
+    return df.astype({'idx':int}).sort_values(['class','idx'])
+
+
+  def loadDocTypes(self, docType:str) -> None:
+    """ Fill the list of item types from the working copy and show one of them; unfinished tables are discarded
+
+    Args:
+      docType (str): item type to show; the first one, if it does not exist
+    """
+    rows   = self.workingCopy.execute('SELECT docType, title FROM docTypes').fetchall()
+    titles = [title for _, title in rows]
+    self.labels = {key:title if titles.count(title)==1 else f'{title} ({key})' for key, title in rows}
+    self.selectDocType.blockSignals(True)
+    self.selectDocType.clear()
+    for key, label in self.labels.items():
+      self.selectDocType.addItem(label, key)
+    self.selectDocType.setCurrentIndex(max(0, self.selectDocType.findData(docType)))
+    self.selectDocType.blockSignals(False)
+    self.paint()
+
+
+  def changeDocType(self, _:int) -> None:
+    """ User selected another item type: keep the table of the previous one, if it is valid """
+    if self.finishDocType():
+      self.paint()
+    else:
+      self.selectDocType.blockSignals(True)
+      self.selectDocType.setCurrentIndex(self.selectDocType.findData(self.docType))
+      self.selectDocType.blockSignals(False)
 
 
   def paint(self) -> None:
-    """ Paint the dialog with the data """
-    df = self.df.rename(columns={'long':'description'})
-    df['item list'] = df['list'].apply(lambda x: '' if ',' in x or not x else self.comm.docTypesTitles[x]['title']
-                                       if x in self.comm.docTypesTitles else 'Unknown docType')
+    """ Show the selected item type, with all properties of its parent types """
+    self.docType = self.selectDocType.currentData()
+    self.delButton.setEnabled(not self.docType.startswith('x'))                              # project, folder
+    df  = self.readSchema()
+    own = df[df['docType']==self.docType]
+    parts   = self.docType.split('/')
+    parents = df[df['docType'].isin(['/'.join(parts[:i]) for i in range(1, len(parts))])]
+    if not parents.empty:                               # nearest parent type already contains all higher ones
+      parents = parents[parents['docType']==max(parents['docType'], key=len)]
+    self.inherited = set(zip(parents['class'], parents['name']))
+    df = pd.concat([own, _missingRows(own, parents, self.docType)])
+    df['item list'] = df['list'].apply(lambda x: '' if ',' in x else self.labels.get(x, x))
     df['free list'] = df['list'].apply(lambda x: x  if ',' in x else '')
-    df = df.drop('list', axis=1)
-    df['idx'] = df['idx'].astype('int')
     # GUI
     self.tabW.clear()
-    self.iconButtonDelegates.clear()
+    self.delegates.clear()
+    self.tabW.addTab(self.newWidget, '+')
     for group in df['class'].unique():
-      data  = df[df['class']==group]
-      table = QTableWidget(len(data)+1, 8)
-      table.verticalHeader().hide()
-      table.setAlternatingRowColors(True)
-      table.setHorizontalHeaderLabels(COLUMN_NAMES)
-      table.horizontalHeader().setStyleSheet('QHeaderView::section {padding: 1px; margin: 0px;}')
-      table.horizontalHeader().setStretchLastSection(True)
-      for idx, width in enumerate(COLUMN_WIDTH):
-        table.setColumnWidth(idx, width)
-      for _,row in data.iterrows():
-        idx = int(row['idx'])
-        for col in range(6):
-          table.setItem(idx, col, QTableWidgetItem(row[COLUMN_NAMES[col]]))
-      #Delegates to give function to row
-      self.nameColumnDelegates.append(NameColumnDelegate())
-      table.setItemDelegateForColumn(0, self.nameColumnDelegates[-1])
-      self.mandatoryColumnDelegates.append(MandatoryColumnDelegate())
-      table.setItemDelegateForColumn(3, self.mandatoryColumnDelegates[-1])
-      self.listItemDelegates.append(ListItemDelegate(self.docTypesLabels))
-      table.setItemDelegateForColumn(4, self.listItemDelegates[-1])
-      self.listFreeDelegates.append(ListFreeDelegate())
-      table.setItemDelegateForColumn(5, self.listFreeDelegates[-1])
-      self.iconButtonDelegates.append(IconButtonDelegate('fa5s.arrow-up', _hasEditableName, _moveRowUp))
-      table.setItemDelegateForColumn(6, self.iconButtonDelegates[-1])
-      self.iconButtonDelegates.append(IconButtonDelegate('fa5s.trash', partial(_canDeleteRow, group=group,
-                                                                    inherited=self.inherited), _deleteRow))
-      table.setItemDelegateForColumn(7, self.iconButtonDelegates[-1])
-      self.tabW.addTab(table, group or 'default')
-    # define close buttons on some of the tabs
-    self.closeButtons.clear()
-    for idx in range(1, self.tabW.count()):
-      self.closeButtons.append(Button('', self, (Command.DEL_GROUP, idx), icon='ri.close-line',
+      self.addGroup(group, df[df['class']==group][COLUMN_NAMES[:6]].values.tolist())
+    self.tabW.setCurrentIndex(0)
+    return
+
+
+  def addGroup(self, group:str, rows:list[list[str]]) -> None:
+    """ Add a tab with the properties of a group
+
+    Args:
+      group (str): name of the group; empty for the default group
+      rows (list): properties, each with the first six columns
+    """
+    table = QTableWidget(len(rows)+1, 8)
+    table.verticalHeader().hide()
+    table.setAlternatingRowColors(True)
+    table.setHorizontalHeaderLabels(COLUMN_NAMES)
+    table.horizontalHeader().setStyleSheet('QHeaderView::section {padding: 1px; margin: 0px;}')
+    table.horizontalHeader().setStretchLastSection(True)
+    for idx, width in enumerate(COLUMN_WIDTH):
+      table.setColumnWidth(idx, width)
+    for idx, row in enumerate(rows):
+      for col, value in enumerate(row):
+        table.setItem(idx, col, QTableWidgetItem(value))
+    #Delegates to give function to row
+    fixedNames = {'name','tags','comment'} | {name for iGroup, name in self.inherited if iGroup==group}
+    for col, delegate in {0: NameColumnDelegate(fixedNames), 3: MandatoryColumnDelegate(),
+                          4: ListItemDelegate(list(self.labels.items())), 5: ListFreeDelegate(),
+                          6: IconButtonDelegate('fa5s.arrow-up', _canMoveUp, _moveRowUp),
+                          7: IconButtonDelegate('fa5s.trash', partial(_canDeleteRow, fixedNames=fixedNames),
+                                                _deleteRow)}.items():
+      table.setItemDelegateForColumn(col, delegate)
+      self.delegates.append(delegate)
+    idx = self.tabW.insertTab(self.tabW.count()-1, table, group or 'default')
+    if group and group not in {i for i,_ in self.inherited}:                        # others cannot be removed
+      self.closeButtons.append(Button('', self, (Command.DEL_GROUP, table), icon='ri.close-line',
                                       tooltip='Remove group', flat=True))
       self.tabW.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, self.closeButtons[-1])
-    self.tabW.addTab(self.newWidget, '+')
-    return
 
 
-  def finishDocType(self) -> None:
+  def finishDocType(self) -> bool:
     """
-    Finish a docType and save to DB,
-    - either by selecting another docType or by pressing save
+    Finish a docType: check the tables on screen and take them over into the working copy
+
+    Returns:
+      bool: False if they are not valid; the user was told
     """
-    df = self.table2schema()
-    df = pd.concat([df, _missingRows(df, self.parentRows.rename(columns={'long':'description'}), self.docType)])
-    # verification: uniqueness in names. etc
-    unique = ( df.groupby('class')['name'].nunique() == df.groupby('class')['name'].count()  ).all()
-    if not unique:
-      showMessage(self, 'Invalid item type', 'Within each item type, property names must be unique. For example, '
-                  'two "tags" properties are not allowed.', 'Critical')
-      return
-    # SAVE DATA
-    dfSchema = df.drop('description', axis=1)
-    dfDef = df[['class','name','description']]
-    dfDef['key'] = dfDef['class']+'.'+dfDef['name']
-    dfDef = dfDef.drop(['name','class'], axis=1)[['key','description']]
-    dfDef = dfDef.rename(columns={'description':'long'})
-    nonUnique = dict(dfDef.groupby(['key'])['long'].apply(lambda x: len(np.unique(x))))
-    if nonUniqueStr:= ', '.join(k for k,v in nonUnique.items() if v>1):
-      button = QMessageBox.question(self, 'Flatten non-unique definitions?',
-                                  f'The definitions are non-unique for {nonUniqueStr}. Do you want to flatten?',
-                                  QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
-                                  QMessageBox.StandardButton.No)
-      if button == QMessageBox.StandardButton.No:
-        return
-    dfDef = dfDef.groupby(['key']).first()
-    listDef = list(dfDef.itertuples(name=None))
-    # save to sqlite
-    self.comm.uiSendSQL.emit([
-      {'type':'many', 'cmd':'INSERT INTO definitions (key, long, PURL) VALUES (?, ?, "") ON CONFLICT(key) DO '
-                            'UPDATE SET long = excluded.long;', 'list':listDef},
-      {'type':'one',  'cmd':'DELETE FROM docTypeSchema WHERE docType == ?', 'list':[self.docType]},
-      {'type':'df',   'table':'docTypeSchema', 'df':dfSchema}])
-    self.comm.dataHierarchyNodes[self.docType] = dfSchema.to_dict('records')
-    for docType, nodes in self.comm.dataHierarchyNodes.items():                  # subtypes get all properties
+    docTypes = {label:docType for docType, label in self.labels.items()}
+    rows     = []
+    problem  = ''
+    for tabID in range(self.tabW.count()-1):                                           # -1: ignore last tab +
+      group  = '' if self.tabW.tabText(tabID)=='default' else self.tabW.tabText(tabID)
+      widget:QTableWidget = self.tabW.widget(tabID)                                 # type: ignore[assignment]
+      names:list[str] = []
+      for row in range(widget.rowCount()):
+        name, description, unit, mandatory, itemList, freeList = \
+          ('' if (item := widget.item(row,col)) is None else item.text() for col in range(6))
+        if not name.strip():
+          continue                                  # empty rows (incl. the one for adding) are not properties
+        if name in names:
+          problem = f'Property names must be unique within a group: "{name}" exists twice.'
+        if not group and name in set(MAIN_ORDER).difference({'name','comment','content'}).union({'branch'}):
+          problem = f'Property names of the default group cannot be internal names: {name}. ' \
+                    'Rename this property, e.g. "creator" instead of "user".'
+        if freeList and len([i for i in freeList.split(',') if i.strip()]) < 2:
+          problem = f'The free list of "{name}" needs at least two entries, separated by a comma.'
+        rows.append([self.docType, group, str(len(names)), name, unit, mandatory,
+                     freeList or docTypes.get(itemList, itemList), description]) # keep links to unknown types
+        names.append(name)
+    if problem:
+      showMessage(self, 'Invalid item type', problem, 'Critical')
+      return False
+    if not rows:
+      return True                                                                                # no data yet
+    df = pd.DataFrame(rows, columns=DOC_TYPE_SCHEMA+['description'])
+    known = dict(self.workingCopy.execute('SELECT key, long FROM definitions').fetchall())
+    self.change([
+      {'type':'many', 'cmd':"INSERT INTO definitions (key, long, PURL) VALUES (?, ?, '') ON CONFLICT(key) DO "
+                            'UPDATE SET long = excluded.long', 'list':[(f'{i[1]}.{i[3]}', i[7]) for i in rows
+                                    if known.get(f'{i[1]}.{i[3]}', '') != i[7]]},
+      {'type':'one',  'cmd':'DELETE FROM docTypeSchema WHERE docType = ?', 'list':[self.docType]},
+      {'type':'many', 'cmd':INSERT_SCHEMA, 'list':[i[:7] for i in rows]}])
+    schema = self.readSchema()
+    for docType in self.labels:                                                  # subtypes get all properties
       if docType.startswith(f'{self.docType}/'):
-        if not (missing := _missingRows(pd.DataFrame(nodes), dfSchema, docType)[DOC_TYPE_SCHEMA]).empty:
-          self.comm.uiSendSQL.emit([{'type':'df', 'table':'docTypeSchema', 'df':missing}])
-          self.comm.dataHierarchyNodes[docType] = nodes + missing.to_dict('records')
-    return
+        missing = _missingRows(schema[schema['docType']==docType], df, docType)
+        self.change([{'type':'many', 'cmd':INSERT_SCHEMA, 'list':missing[DOC_TYPE_SCHEMA].values.tolist()}])
+    return True
 
 
-  def closeDialog(self, save:bool) -> None:
-    """Close the editor, optionally persisting the current item type
-      Args:
-        save (bool): whether to persist changes before closing
-    """
-    if save:
-      self.finishDocType()
-    self.comm.start()                                # reload item types: deletions etc. are saved immediately
-    if save:
-      self.accept()
-    else:
-      self.reject()
-    return
-
-
-  def execute(self, command:'Command | tuple[Command, int]') -> None:
+  def execute(self, command:'Command | tuple[Command, QWidget]') -> None:
     """
     Event if user clicks button in the center
 
@@ -262,95 +287,68 @@ class SchemeEditor(QDialog):
       command (list): list of commands
     """
     action = command[0] if isinstance(command, tuple) else command
-    if action is Command.NEW:
-      dialog = DocTypeEditor(self.comm, '', self.createdNewDocType)
-      dialog.exec()
+    docType = self.selectDocType.currentData()
+    if action in (Command.NEW, Command.EDIT):
+      if self.finishDocType():                                            # keep the table, it is loaded again
+        docTypes = {i[0]:i[1:] for i in
+                    self.workingCopy.execute('SELECT docType, title, icon, shortcut FROM docTypes')}
+        dialog = DocTypeEditor(self.comm, docTypes, docType if action is Command.EDIT else '')
+        if dialog.exec():
+          self.change(dialog.tasks)
+          self.loadDocTypes(dialog.docType)
     elif action is Command.IMPORT:
-      self.finishDocType()                                       # save edits: the import may change this type
-      if imported := importDocTypes(self.comm, self):
-        self.docType = ''                                   # do not save the old table over the imported type
-        for docType, title in imported:
-          if (index := self.selectDocType.findData(docType)) == -1:
-            self.docTypesLabels.append((docType, title))
-            self.selectDocType.addItem(title, docType)
-          else:
-            self.docTypesLabels[index] = (docType, title)
-            self.selectDocType.setItemText(index, title)
-        self.docType = ''                                     # renaming the current type may have reloaded it
-        self.changeDocType(self.selectDocType.currentText())                        # show the imported fields
+      if self.finishDocType():                               # keep the table: the import may change this type
+        schema = self.readSchema()
+        if tasks := importDocTypes(self, {i:schema[schema['docType']==i].to_dict('records') for i in self.labels}):
+          self.change(tasks)
+          self.loadDocTypes(docType)
     elif action is Command.EXPORT:
-      self.finishDocType()                                             # export what is shown, including edits
-      selectDialog = DocTypeSelectDialog(self.comm, self.docType)
+      selectDialog = DocTypeSelectDialog(self.comm, docType)
       if selectDialog.exec():                                                         # ELN file without items
         selected = selectDialog.selected
         defaultName = selected[0].replace('/', '_') if len(selected)==1 else 'item_types'
         if fileName := QFileDialog.getSaveFileName(self, 'Export item types as ELN',
                                                    str(Path.home()/f'{defaultName}.eln'), 'ELN file (*.eln)')[0]:
           self.comm.uiRequestTask.emit(Task.EXPORT_ELN, {'fileName':fileName, 'docIDs':[], 'docTypes':selected})
-    elif action is Command.EDIT:
-      dialog = DocTypeEditor(self.comm, self.selectDocType.currentData())
-      dialog.exec()
     elif action is Command.DEL:
       button = QMessageBox.question(self, 'Remove item type?', 'Do you really want to remove this item type?',
                                     QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                                     QMessageBox.StandardButton.No)
-      if button == QMessageBox.StandardButton.No:
-        return
-      docType = self.selectDocType.currentData()
-      self.comm.uiSendSQL.emit([
-        {'type':'one', 'cmd':'DELETE FROM docTypes WHERE docType == ?',      'list':[docType]},
-        {'type':'one', 'cmd':'DELETE FROM docTypeSchema WHERE docType == ?', 'list':[docType]}
-      ])
-      self.docTypesLabels = [(k,v) for k,v in self.docTypesLabels if k!=docType]
-      self.docType = ''                                # prevent finishDocType from re-saving the deleted type
-      self.selectDocType.removeItem(self.selectDocType.currentIndex())       # selects and loads the next type
+      if button == QMessageBox.StandardButton.Yes:
+        self.change([{'type':'one', 'cmd':f'DELETE FROM {table} WHERE docType = ?', 'list':[docType]}
+                     for table in ('docTypes', 'docTypeSchema')])
+        self.loadDocTypes(self.selectDocType.itemData(self.selectDocType.currentIndex()-1))
     elif action is Command.DEL_GROUP:
-      docLabel = str(self.docLabel)
       button = QMessageBox.question(self, 'Remove group?', 'Do you really want to remove this group?',
                                     QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes,
                                     QMessageBox.StandardButton.No)
       if button == QMessageBox.StandardButton.Yes:
-        group = self.tabW.tabBar().tabText(command[1])                                   # type: ignore[index]
-        self.comm.uiSendSQL.emit([{'type':'one', 'cmd':'DELETE FROM docTypeSchema WHERE docType == ? AND class == ?',
-                                   'list':[self.docType, group]}])
-        self.changeDocType(docLabel)
+        self.tabW.removeTab(self.tabW.indexOf(command[1]))                               # type: ignore[index]
+        self.tabW.setCurrentIndex(0)
     elif action is Command.CANCEL:
-      self.closeDialog(False)
-    elif action is Command.SAVE:
-      self.closeDialog(True)
+      self.reject()
+    elif action is Command.SAVE and self.finishDocType():
+      self.comm.uiSendSQL.emit(self.tasks)
+      self.comm.start()                                                         # reload item types everywhere
+      self.accept()
     return
 
 
-  def table2schema(self) -> pd.DataFrame:
-    """ save text content of tables
-      Returns:
-        pd.DataFrame: Schema dataframe built from the editor table
+  def askGroupName(self, title:str, text:str='') -> str:
+    """ Ask for the name of a new or renamed group
+
+    Args:
+      title (str): title of the dialog
+      text (str): present name
+
+    Returns:
+      str: valid name; empty if cancelled, unchanged or not valid
     """
-    df = pd.DataFrame()
-    lastRow = 0
-    for tabID in range(self.tabW.count()-1):                                           # -1: ignore last tab +
-      group = self.tabW.tabBar().tabText(tabID)
-      group = '' if group=='default' else group
-      widget:QTableWidget = self.tabW.widget(tabID)                                 # type: ignore[assignment]
-      idx = 0
-      for row in range(widget.rowCount()):
-        nameItem = widget.item(row, 0)
-        if nameItem is None or not nameItem.text().strip():
-          continue                                  # empty rows (incl. the one for adding) are not properties
-        df.at[lastRow, 'docType'] = self.docType
-        df.at[lastRow, 'class']   = group
-        df.at[lastRow, 'idx']     = str(idx)
-        idx += 1
-        for col in range(6):
-          item = widget.item(row,col)
-          value = '' if item is None else item.text()
-          if COLUMN_NAMES[col]=='item list' and value:
-            value = [k for k,v in self.comm.docTypesTitles.items() if v['title']==value][0]
-          df.at[lastRow, COLUMN_NAMES[col]] = value
-        lastRow += 1
-    df['list'] = df['item list']+df['free list']
-    df = df.drop(['item list','free list'], axis=1)
-    return df
+    name = QInputDialog.getText(self, title, 'Enter new group name:', text=text)[0].strip()
+    if '.' in name or name != text and name in [self.tabW.tabText(i) for i in range(self.tabW.count())]:
+      showMessage(self, 'Invalid group name', f'The group name "{name}" exists already or contains a dot.', 'Critical')
+      return ''
+    return name
 
 
   def renameTab(self, idx:int) -> None:
@@ -361,9 +359,10 @@ class SchemeEditor(QDialog):
     """
     if 0 < idx <self.tabW.count()-1:
       textOld = self.tabW.tabText(idx)
-      textNew, ok = QInputDialog.getText(self, 'Rename group', 'Enter new group name:', text=textOld)
-      if ok and textNew.strip():
-        self.tabW.setTabText(idx, textNew.strip())
+      if textOld in {group for group,_ in self.inherited}:
+        showMessage(self, 'Group is inherited', f'"{textOld}" belongs to the parent item type. Rename it there.')
+      elif textNew := self.askGroupName('Rename group', textOld):
+        self.tabW.setTabText(idx, textNew)
     return
 
 
@@ -373,29 +372,10 @@ class SchemeEditor(QDialog):
     Args:
       idx (int): index of the tab
     """
-    if idx == self.tabW.count()-1:
-      textNew, ok = QInputDialog.getText(self, 'Create group', 'Enter new group name:', text='')
-      if ok and textNew.strip():
-        self.comm.uiSendSQL.emit([{'type':'one',
-                                   'cmd':f"INSERT INTO docTypeSchema VALUES ({', '.join(['?']*7)})",
-                                   'list':[self.docType, textNew.strip(), '0', 'item', '', '', '']}])
-        self.docType = ''                               # prevent self.finishDocType from deleting new entries
-        self.changeDocType(self.docLabel)
+    if idx == self.tabW.count()-1 and (textNew := self.askGroupName('Create group')):
+      self.addGroup(textNew, [['item', '', '', '', '', '']])
     return
 
-
-  def createdNewDocType(self,label:str, docType:str) -> None:
-    """ Callback function to change docType after creating a new one
-
-    Args:
-      label (str): label of the new docType
-      docType (str): name of the new docType
-    """
-    if docType not in [self.selectDocType.itemData(i) for i in range(self.selectDocType.count())]:
-      self.docTypesLabels.append((docType, label))
-      self.selectDocType.addItem(label, docType)
-    self.selectDocType.setCurrentText(label)
-    return
 
   def _cleanup(self, _result: int) -> None:
     """Disconnect backend signals when the dialog closes
@@ -403,6 +383,7 @@ class SchemeEditor(QDialog):
         _result (int): dialog result code
     """
     self.comm.backendThread.worker.beSendSQL.disconnect(self.onGetData)
+    self.workingCopy.close()
 
 
 class Command(Enum):
@@ -427,17 +408,25 @@ def _hasEditableName(index: QModelIndex) -> bool:
   return bool(index.model().index(index.row(), 0).data())
 
 
-def _canDeleteRow(index: QModelIndex, group:str, inherited:set[tuple[str,str]]) -> bool:
+def _canMoveUp(index: QModelIndex) -> bool:
+  """Return whether a schema row can be exchanged with the preceding one
+    Args:
+      index (QModelIndex): model index associated with the event
+    Returns:
+      bool: Whether the row is a property and not the first one
+  """
+  return index.row() > 0 and _hasEditableName(index)
+
+
+def _canDeleteRow(index: QModelIndex, fixedNames:set[str]) -> bool:
   """Keep the schema's required name, tags, and comment rows, and rows inherited from the parent item type
     Args:
       index (QModelIndex): model index associated with the event
-      group (str): group of the table
-      inherited (set): (group, name) of the inherited rows
+      fixedNames (set): names of these rows
     Returns:
       bool: Whether the schema row may be deleted
   """
-  name = index.model().index(index.row(), 0).data()
-  return _hasEditableName(index) and name not in ['name', 'tags', 'comment'] and (group, name) not in inherited
+  return _hasEditableName(index) and index.model().index(index.row(), 0).data() not in fixedNames
 
 
 def _moveRowUp(model: QAbstractItemModel, index: QModelIndex) -> None:

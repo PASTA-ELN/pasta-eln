@@ -4,6 +4,7 @@ CONNECT TO ALL THESE SIGNALS IN COMMUNICATE and UI
 
 import json
 import logging
+import re
 import shutil
 import tempfile
 import time
@@ -17,7 +18,6 @@ from anytree import Node
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import QMessageBox
 from ..text_tools.handle_dictionaries import expandDocID2tupleInDict, flatten
-from ..text_tools.string_changes import createDirName
 from .backend import Backend
 from .dataverse import DataverseClient
 from .elab_ftw_sync import MERGE_LABELS, Pasta2Elab
@@ -31,16 +31,16 @@ class Task(Enum):
   """Tasks that can be used in BackendWorker"""
   ADD_DOC        = (1 , '')                                        #keys: hierStack, docType, doc
   EDIT_DOC       = (2 , '')                                        #keys: doc, newProjID
-  MOVE_LEAVES    = (3 , '')                                        #keys: docID, stackOld, stackNew, childOld, childNew
-  DROP_EXTERNAL  = (4 , 'Importing files and folders:')            #keys: docID, items, addToExisting
+  MOVE_LEAVES    = (3 , '')          #keys: docID, stackOld, stackNew, childOld, childNew, [showAll, fileName]
+  DROP_EXTERNAL  = (4 , 'Adding files and folders:')               #keys: docID, items, addToExisting
   HIDE_SHOW      = (5 , '')                                        #keys: docID
   SET_GUI        = (6 , '')                                        #keys: docID, gui
   DELETE_DOC     = (7 , '')                                        #keys: docID, stack
-  SCAN           = (8 , 'Scanning disk for new data:')             #keys: docID
+  SCAN           = (8 , 'Scanning disk for new data:')             #keys: docID, folderID
   SEND_TBL_COLUMN= (9 , '')                                        #keys: docType, newList
   EXTRACTOR_TEST = (10, 'Testing extractor:')                      #keys: fileName, style, recipe, saveFig
   EXTRACTOR_RERUN= (11, 'Rerun extractors:')                       #keys: docIDs, recipe
-  SYNC_ELAB      = (12, 'Sync data to eLabFTW server:')            #keys: projGroup, subtask
+  SYNC_ELAB      = (12, 'Sync data to ElabFTW server:')            #keys: projGroup, subtask
   EXPORT_ELN     = (13, 'Exporting to ELN:')    #keys: fileName, projID, docTypes | fileName, docIDs, docTypes
   IMPORT_ELN     = (14, 'Importing an ELN file:')                  #keys: fileName, projID
   SEND_REPOSITORY= (15, 'Uploading project to repository:')        #keys: projID, docTypes,repositories,metadata,uploadZenodo
@@ -107,6 +107,8 @@ class BackendWorker(QObject):
       projID (str): Project ID to get the view for
       showAll (bool): Whether to return all items or only the non-hidden ones"""
     if docType and self.backend is not None:
+      if docType=='x0':        # sidebar needs all projects; the list of projects hides the hidden ones itself
+        projID, showAll = '', True
       if docType=='_tags_':
         path = 'viewIdentify/viewTags'
       else:
@@ -176,9 +178,10 @@ class BackendWorker(QObject):
         report = self.backend.checkDB(outputStyle=data['style'])
         self.beSendTaskReport.emit(task, report, '', '')
 
-      elif task is Task.SCAN         and set(data.keys())=={'docID'}:
+      elif task is Task.SCAN         and set(data.keys())=={'docID', 'folderID'}:
+        folderPath = Path(self.backend.db.getDoc(data['folderID'])['branch'][0]['path'])
         for _ in range(2):                                                         #scan twice: convert, extract
-          self.backend.scanProject(None, data['docID'])
+          self.backend.scanProject(None, data['docID'], folderPath)
         self.beSendTaskReport.emit(task, 'Scanning finished successfully', '', '')
 
       elif task is Task.ADD_ATTACHMENT and set(data.keys())=={'docID', 'location', 'attachmentID', 'remark'}:
@@ -192,75 +195,55 @@ class BackendWorker(QObject):
         if data['hierStack'] and data['hierStack'][-1]:
           parentID  = data['hierStack'][-1]
           self.backend.cwd = Path(self.backend.db.getDoc(parentID)['branch'][0]['path'])
-        else:                                                                                          # project
+        else:                                                                                        # project
           self.backend.cwd = Path(self.backend.basePath)
         if '_projectID' in data['doc']:
           del data['doc']['_projectID']
+        unitsOf = data['doc'].pop('_unitsOf', '') #_unitsOf: ID of original item-lets duplicate get same units
         self.backend.addData(data['docType'], data['doc'], data['hierStack'])
+        if unitsOf:                                                        # duplicate: form sends only values
+          self.backend.db.cursor.execute('UPDATE properties SET unit=source.unit FROM properties AS source '
+                                         'WHERE properties.id=? AND source.id=? AND source.key=properties.key',
+                                         (data['doc']['id'], unitsOf))
+          self.backend.db.connection.commit()
         self.beSendDoc.emit(data['doc'])                                          # send updated doc back to GUI
         if data['docType']=='x0':
-          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
+          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0All'), 'x0')
 
       elif task is Task.EDIT_DOC      and set(data.keys())=={'doc','newProjID'}:
-        # update the path, if the project changed
-        if data['newProjID'] and 'branch' in data['doc'] and len(data['doc']['branch'][0]['stack'])>0 and \
-           data['doc']['branch'][0]['stack'][0]!=data['newProjID'][0]:                  #only if project changed
-          if data['doc']['branch'][0]['path'] is None:
-            newPath    = ''
-          else:
-            oldPath = self.backend.basePath/data['doc']['branch'][0]['path']
-            parentPath = self.backend.db.getDoc(data['newProjID'][0])['branch'][0]['path']
-            newPath = f'{parentPath}/{oldPath.name}'
-          data['doc']['branch'][0] = {'stack':[] if data['newProjID'][0]=='NONE' else [data['newProjID'][0]],
-                                      'path':newPath or None, 'child':9999, 'show':[True,True]}
-        # update the doc in the database
         doc = self.backend.db.getDoc(data['doc']['id'])
-        if '_projectID' in data['doc']:
-          del data['doc']['_projectID']
+        branch = doc['branch'][0]
+        stackNew = [] if data['newProjID']==['NONE'] else data['newProjID']
+        if data['newProjID'] and branch['stack'][:1]!=stackNew:                # project changed: append there
+          self.backend.moveItem(doc['id'], branch['stack'], stackNew, 9999, fileName=Path(branch['path'] or '').name)
+          doc = self.backend.db.getDoc(doc['id'])
+        # update the doc in the database
+        data['doc'].pop('branch', None)                            # location: only the database is up-to-date
+        data['doc'].pop('_projectID', None)
+        doc.pop('_attachments', None)                                                   # have their own table
+        if data['doc'].pop('_groupEdit', False) and 'tags' in data['doc']:   # rating and tags are independent
+          rating = [tag for tag in data['doc']['tags'] if re.match(r'^_\d$', tag)]
+          if not rating or len(rating)==len(data['doc']['tags']):                   # only one of them entered
+            data['doc']['tags'] = data['doc']['tags'] + [tag for tag in doc['tags']
+                                                         if bool(re.match(r'^_\d$', tag)) != bool(rating)]
         doc.update(data['doc'])
         doc = cast(dict[str, Any], flatten(doc, True))
+        # keep the own unit of each property: form sends only values, getDoc fills in default units
+        self.backend.db.cursor.execute("SELECT key, unit FROM properties WHERE id=? AND unit!=''", (doc['id'],))
+        units = dict(self.backend.db.cursor.fetchall())
+        for key, value in doc.items():
+          if isinstance(value, tuple):
+            doc[key] = (value[0], units.get(key, ''), '', '')
+          elif value and key in units:
+            doc[key] = (value, units[key], '', '')
         self.backend.editData(doc)
-        self.beSendDoc.emit(self.backend.db.getDoc(data['doc']['id']))            # send updated doc back to GUI
+        doc = self.backend.db.getDoc(data['doc']['id'])
+        expandDocID2tupleInDict(doc, self.backend.db)
+        self.beSendDoc.emit(doc)                                                # send updated doc back to GUI
 
-      elif task is Task.MOVE_LEAVES and set(data.keys())=={'docID','stackOld','stackNew','childOld','childNew'}:
-        doc = self.backend.db.getDoc(data['docID'])
-        branchOldList= [i for i in doc['branch'] if i['stack']==data['stackOld']]
-        if len(branchOldList)!=1:
-          logging.error('Cannot move leaves: %s has no branch with stack %s', doc['id'], data['stackOld'], exc_info=True)
-          return
-        branchOld = branchOldList[0]
-        if branchOld['path'] is not None and not branchOld['path'].startswith('http'):
-          parentDir = Path(self.backend.db.getDoc(data['stackNew'][-1])['branch'][0]['path'])
-          if doc['type'][0][0]=='x':
-            dirNameNew= createDirName(doc, data['childNew'], parentDir)# create path name: do not create directory on disk yet
-          else:
-            dirNameNew= Path(branchOld['path']).name                                              # use old name
-          pathNew = (parentDir / dirNameNew).as_posix()
-        else:
-          pathNew = branchOld['path']
-        siblingsNew = self.backend.db.getView('viewHierarchy/viewHierarchy', startKey='/'.join(data['stackNew']))#sorted by docID
-        siblingsNew = [i for i in siblingsNew if len(i['key'].split('/'))==len(data['stackNew'])+1]
-        childNums   = [f"{i['value'][0]:05d}{i['id']}{idx}" for idx,i in enumerate(siblingsNew)]
-        siblingsNew = [x for _, x in sorted(zip(childNums, siblingsNew))]  #sorted by childNum 1st and docID 2nd
-        # --- CHANGE ----
-        # change new siblings
-        for idx, line in reversed(list(enumerate(siblingsNew))):
-          shift = 1 if idx>=data['childNew'] else 0#shift those before the insertion point by 0 and those after by 1
-          if line['id']==data['docID'] or line['value'][0]==idx+shift:#ignore this id & those that are correct already
-            continue
-          self.backend.db.updateBranch(docID=line['id'], branch=line['value'][4], child=idx+shift)
-        # change item in question
-        self.backend.db.updateBranch(docID=data['docID'], branch=-99, stack=data['stackNew'], path=pathNew,
-                                     child=data['childNew'], stackOld=data['stackOld']+[data['docID']])
-        # change old siblings
-        siblingsOld = self.backend.db.getView('viewHierarchy/viewHierarchy', startKey='/'.join(data['stackOld']))#sorted by docID
-        siblingsOld = [i for i in siblingsOld if len(i['key'].split('/'))==len(data['stackOld'])+1]
-        childNums   = [f"{i['value'][0]:05d}{i['id']}{idx}" for idx,i in enumerate(siblingsOld)]
-        siblingsOld = [x for _, x in sorted(zip(childNums, siblingsOld))]#sorted by childNum 1st and docID 2nd
-        for idx, line in enumerate(siblingsOld):
-          if line['value'][0]==idx:                  #ignore id in question and those that are correct already
-            continue
-          self.backend.db.updateBranch(  docID=line['id'], branch=line['value'][4], child=idx)
+      elif task is Task.MOVE_LEAVES and set(data.keys())-{'showAll','fileName'}=={'docID','stackOld','stackNew','childOld','childNew'}:
+        self.backend.moveItem(data['docID'], data['stackOld'], data['stackNew'], data['childNew'],
+                              data.get('showAll', True), data.get('fileName', ''))
 
       elif task is Task.DROP_EXTERNAL and set(data.keys())=={'docID','items','addToExisting'}:
         doc = self.backend.db.getDoc(data['docID'])
@@ -301,55 +284,15 @@ class BackendWorker(QObject):
           # scan
           for _ in range(2):                                                       #scan twice: convert, extract
             reply += self.backend.scanProject(None, data['docID'], targetFolder.relative_to(self.backend.basePath))
-        msg = 'Import finished successfully.'
+        msg = 'Files added successfully.'
         if reply:
           msg += f' <p style="color:red;">{reply}</p>'
         self.beSendTaskReport.emit(task, msg, '', '')
 
       elif task is Task.DELETE_DOC   and  set(data.keys())=={'docID','stack'}:
-        # delete doc: possibly a folder or a project or a measurement
-        # delete database and rename folder
-        # - stack (str) includes the docID itself
-        doc = self.backend.db.getDoc(data['docID'])
-        if len(doc['branch'])==1 or not data['stack']:
-          branches = doc['branch']
-          doc = self.backend.db.remove(data['docID'])
-        else:
-          branches = [i for i in doc['branch'] if '/'.join(i['stack']+[data['docID']])==data['stack']]
-          if len(branches)!=1:
-            self.beSendTaskReport.emit(task, f'Cannot find location {data["stack"]} for item.', '', '')
-            return
-          self.backend.db.remove(data['docID'], data['stack'])
-        # rename on disk
-        renamedPaths = set()
-        for branch in branches:
-          if branch.get('path', None) is None or branch['path'] in renamedPaths:
-            continue
-          oldPath = self.backend.basePath/branch['path']
-          if not oldPath.exists():
-            continue
-          if oldPath.is_dir() and {i.name for i in oldPath.iterdir()} <= {'.id_pastaELN.json'}:# empty folder: remove
-            (oldPath/'.id_pastaELN.json').unlink(missing_ok=True)
-            oldPath.rmdir()
-            renamedPaths.add(branch['path'])
-            continue
-          newPath = oldPath.parent/f'trash_{oldPath.name}'
-          nextIteration = 1
-          while newPath.exists():
-            newPath = oldPath.parent/f'trash_{oldPath.name}_{nextIteration}'
-            nextIteration += 1
-          if oldPath != newPath:
-            oldPath.rename(newPath)
-            renamedPaths.add(branch['path'])
-        # go through children, remove from DB: include hidden children
-        for branch in branches:              # only remove branches inside deleted subtree; keep those in other projects
-          prefix = '/'.join(branch['stack']+[data['docID']])
-          children = self.backend.db.getView('viewHierarchy/viewHierarchyAll', startKey=prefix)
-          for docID in {line['id'] for line in children if line['id']!=data['docID']}:
-            self.backend.db.remove(docID, prefix)
-        # finish it
+        doc = self.backend.removeItem(data['docID'], data['stack'])
         if doc['type'][0]=='x0':
-          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0'), 'x0')
+          self.beSendTable.emit(self.backend.db.getView('viewDocType/x0All'), 'x0')
 
       elif task is Task.EXPORT_ELN and set(data.keys())=={'fileName','projID','docTypes'}:
         report = exportELN(self.backend, [data['projID']], data['fileName'], data['docTypes'])
@@ -374,7 +317,7 @@ class BackendWorker(QObject):
             if hasattr(sync, 'api') and sync.api.url:                             #if hostname and api-key given
               timeStart = time.perf_counter()
               stats = sync.sync(data['subtask'], progressCallback=self.beSendProgress.emit)
-              logging.debug('elabFTW sync stats: %s', stats)
+              logging.debug('ElabFTW sync stats: %s', stats)
               statsCount = Counter([i[1] for i in stats])
               if errorCount:= sum(count for code, count in statsCount.items() if code < 0):
                 headline = f'<b>Partial success:</b> Synchronized with server, but {errorCount} item(s) failed.'
@@ -386,11 +329,16 @@ class BackendWorker(QObject):
               msg = '<br>'.join(f'{label}: {statsCount[k]}' for k, label in MERGE_LABELS.items()
                                 if statsCount.get(k, 0))
               self.beSendTaskReport.emit(task, f'<p>{headline}<br><br><b>Items per action:</b><br>{msg}</p>', '', '')
+            elif hasattr(sync, 'api'):
+              self.beSendTaskReport.emit(task, 'Nothing was synchronized: the ElabFTW server is not reachable, or it '
+                                         'does not accept the API key. Check your internet connection, then verify '
+                                         'the server in the configuration.', '', '')
             else:                                                                                  #if not given
-              self.beSendTaskReport.emit(task, 'Specify a server address and API key in the configuration.', '', '')
-          except ConnectionError as e:
-            logging.error('Connection-Error connecting to elabFTW server')
-            self.beSendTaskReport.emit(task, f'Error: Connection error to eLabFTW server\n{e}', '', '')
+              self.beSendTaskReport.emit(task, 'Specify a server address, API key and storage block in the '
+                                         'configuration.', '', '')
+          except OSError as e:                                           # connection lost, or no write access
+            logging.exception('ElabFTW synchronization failed')
+            self.beSendTaskReport.emit(task, f'<b>Error:</b> The synchronization failed. {e}', '', '')
 
       elif task is Task.SEND_TBL_COLUMN and set(data.keys())=={'docType','newList'}:
         self.backend.db.dataHierarchyChangeView(data['docType'], data['newList'])
@@ -415,41 +363,50 @@ class BackendWorker(QObject):
           docProject['.repository_upload'] = f'{datetime.now().strftime("%Y-%m-%d")} {res[1]}'
           docProject['branch'] = docProject['branch'][0] | {'op':'u'}
           self.backend.db.updateDoc(docProject, data['projID'])
-          msg = 'Upload completed successfully.\nSaved upload information to the project.'
+          msg = 'Upload completed successfully.\nSaved upload information to the project.' + \
+                ''.join(res0.partition('\n\n')[1:])                              # items that are not included
         else:
           msg = f'Upload failed: {res[1]}'
         self.beSendTaskReport.emit(task, msg, '', '')
 
       elif task is Task.EXTRACTOR_RERUN and set(data.keys())=={'docIDs','recipe'}:
         extractorJobs:list[dict[str,Any]] = []
+        failed:list[str] = []
         for docID in data['docIDs']:
           doc = self.backend.db.getDoc(docID)
           #any path is good since the file is the same everywhere; data-changed by reference
-          if doc['branch'][0]['path'] is not None:
-            if data['recipe']:
-              doc['type'] = data['recipe'].split('/')
+          if not doc['type'][0].startswith('x') and doc['branch'][0]['path'] is not None:    # skip if no file
             oldDocType = doc['type']
-            doc['type'] = ['']                                        # Allow extractor to determine new docType
+            doc['type'] = data['recipe'].split('/')                  # no recipe: extractor determines docType
             if doc['branch'][0]['path'].startswith('http'):
               path = Path(doc['branch'][0]['path'])
             else:
               path = self.backend.basePath/doc['branch'][0]['path']
             job = self.backend.extractors.prepareJob(path, doc['type'], len(extractorJobs))
             if job is None:
+              failed.append(doc['name'])
               continue
-            job |= {'doc':doc, 'docID':docID, 'oldDocType':oldDocType}
+            job |= {'doc':doc, 'docID':docID, 'name':doc['name'], 'oldDocType':oldDocType}
             extractorJobs.append(job)
-        for job, doc in self.backend.extractors.applyResults(self.backend.extractors.runJobs(extractorJobs), extractorJobs):
-          if doc['type'][0] == job['oldDocType'][0]:
-            del doc['branch']                                                                      #don't update
-            self.backend.db.updateDoc(doc, job['docID'])
-          else:
-            branch = doc['branch'][0]
-            self.backend.db.remove( job['docID'] )
-            del doc['id']
-            doc['name'] = branch['path']
-            self.backend.addData('/'.join(doc['type']), doc, branch['stack'], runExtractors=False)
-        self.beSendTaskReport.emit(task, 'Extractors re-ran successfully', '', '')
+        results = self.backend.extractors.runJobs(extractorJobs)
+        successful = [i for i in results if i['status']=='ok']                  # failed: item stays as it was
+        for result, (job, doc) in zip(successful, self.backend.extractors.applyResults(successful, extractorJobs)):
+          if result['status']!='ok':                                        # extractor returned unusable data
+            continue
+          if doc['type'][0]=='' or (doc['type'][0]=='-' and job['oldDocType'][0]!='-'):# not identified: keep docType
+            doc['type'] = job['oldDocType']
+          doc['dateModified'] = datetime.now().isoformat()
+          del doc['branch']                                                                      #don't update
+          self.backend.db.updateDoc(doc, job['docID'])
+          self.returnDoc(job['docID'])                                          # send updated doc back to GUI
+        failed += [extractorJobs[i['id']]['name'] for i in results if i['status']!='ok']
+        numUpdated = sum(i['status']=='ok' for i in results)
+        msg = f'Extractors updated {numUpdated} of {len(data["docIDs"])} item(s).'
+        if numUpdated+len(failed) < len(data['docIDs']):
+          msg += '\n\nItems without a file were skipped.'
+        if failed:
+          msg += '\n\nThe extraction failed for these items, they were not changed:\n- '+'\n- '.join(failed)
+        self.beSendTaskReport.emit(task, msg, '', '')
 
       elif task is Task.OPEN_EXTERNAL and set(data.keys())=={'docID'}:
         doc   = self.backend.db.getDoc(data['docID'])
@@ -496,9 +453,6 @@ class BackendWorker(QObject):
         self.beSendSQL.emit(task['cmd'], df)
       else:
         logging.error('Unknown SQL task %s', task)
-      if  task['type']=='one' and 'UPDATE properties' in task['cmd'] and 'id' in task['cmd']:#send from form during key-change
-        docID = task['cmd'].split("id='")[1].split("'")[0]
-        self.beSendDoc.emit(self.backend.db.getDoc(docID))                      # send updated doc back to GUI
     self.backend.db.connection.commit()
 
 

@@ -90,7 +90,7 @@ class LeftMainWidget(QWidget):
 
   def filterItems(self, filterText: str) -> None:
     """
-    hides/shows the procedures that match the phrase in the searchbar
+    show the procedures that match all words in the searchbar, separated by commas; hide the others
     Args:
       filterText (str): text that is used to filter the procedures in the list (e.g. Content of the Searchbar)
     """
@@ -102,25 +102,9 @@ class LeftMainWidget(QWidget):
       separator = separatorItem.widget() if separatorItem is not None else None
       if widget is None or separator is None:
         continue
-      widget.show()
-      separator.show()
       if not isinstance(widget, ProcedureListItem):
         continue
-      procedureID = widget.procedureID
-      procedureName = self.storage.getProcedureTitle(procedureID).lower()
-      for word in filterWords:
-        if word.startswith('#'):
-          tags = self.storage.getProcedureTags(procedureID)
-          widget.hide()
-          separator.hide()
-          for tag in tags:
-            if word.lower() in tag.lower():
-              widget.show()
-              separator.show()
-              break
-        elif word in procedureName or filterWords == ['']:
-          continue
-        else:
-          widget.hide()
-          separator.hide()
-          break
+      visible = all(any(word in tag.lower() for tag in widget.tags) if word.startswith('#') else
+                    word in widget.title.lower() for word in filterWords)
+      widget.setVisible(visible)
+      separator.setVisible(visible)

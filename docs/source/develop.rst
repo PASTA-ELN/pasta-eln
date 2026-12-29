@@ -59,7 +59,7 @@ See support for :ref:`developers <developCode>` of new code and documentation.
 Subscription to PASTA-ELN's RSS feed
 ------------------------------------
 
-In your email client (e.g. Thunderbird) you can subscribe to News. Create a new entry with "PastaELN" as the
+In your email client (e.g. Thunderbird) you can subscribe to News. Create a new entry with "PASTA-ELN" as the
 title and "https://pypi.org/rss/project/pasta-eln/releases.xml" as the URL.
 
 

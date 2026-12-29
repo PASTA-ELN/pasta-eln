@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """TEST using the FULL set of python-requirements: randomly move,copy,delete files to check resistance of scanning """
 import itertools
-import os, shutil, logging, random
+import os, shutil, logging, random, tempfile
 import unittest
 from pathlib import Path
 from pasta_eln.backend_worker.backend import Backend
@@ -34,8 +34,11 @@ class TestStringMethods(unittest.TestCase):
     self.be.changeHierarchy(projID)
 
     choiceValues = random.choices(range(100), k=200)
+    # choiceValues =
     choices = itertools.cycle(choiceValues)
-    print(f'Current choice: [{",".join([str(i) for i in choiceValues])}]')
+    self.choiceString = f'test_02 choiceValues = [{",".join([str(i) for i in choiceValues])}]'
+    print(self.choiceString)
+    (Path(tempfile.gettempdir())/'choices_test_02.txt').write_text(self.choiceString)            # for test_03
     for epoch in range(5):
       print(f'\nStart epoch: {epoch}')
       allDirs = []
@@ -82,7 +85,7 @@ class TestStringMethods(unittest.TestCase):
     print(f'{"*"*40}\nEND TEST 02 \n{"*"*40}')
 
     logging.getLogger().removeHandler(handler)
-    self.assertEqual(len(log_records), 0, f"Logging errors found: {[r.getMessage() for r in log_records]}")
+    self.assertEqual(len(log_records), 0, f"Logging errors found: {[r.getMessage() for r in log_records]}; {self.choiceString}")
     return
 
   def verify(self):
@@ -90,8 +93,8 @@ class TestStringMethods(unittest.TestCase):
     output = self.be.checkDB(outputStyle='text')
     output = '\n'.join(output.split('\n')[8:])
     print(output)
-    self.assertNotIn('**ERROR', output, 'Error in checkDB')
-    self.assertLessEqual(len(output.split('\n')), 8, 'Check db should have less than 8 almost empty lines')
+    self.assertNotIn('**ERROR', output, f'Error in checkDB; {self.choiceString}')
+    self.assertLessEqual(len(output.split('\n')), 8, f'Check db should have less than 8 almost empty lines; {self.choiceString}')
     return
 
   def tearDown(self):

@@ -2,10 +2,11 @@
 Central widget: The big toplevel Widget on the righthand side of the sidebar:
 Manages the TabBar to switch between Project-Tree-View and DocType-Tables
 """
+import pandas as pd
 import qtawesome
 from PySide6.QtCore import QSize, Slot
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QSplitter, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 from pasta_eln.ui.body.tabBar import ProjectTabBar
 from pasta_eln.ui.details.context import DetailContext
 from pasta_eln.ui.details.details import Details
@@ -45,26 +46,21 @@ class Body(QWidget):
       margin: 0px;
     }}
     """)
-    # Splitter (for Tabwidget and Details)
-    self.detailsW = Details(self.comm)     # Details (right sidebar, displaying the details of a single entry)
-    self.splitter = QSplitter(handleWidth=3)
-    self.splitter.addWidget(self.tabWidget)
-    self.splitter.setStretchFactor(0, 3)
-    self.splitter.addWidget(self.detailsW)
-    self.splitter.setStretchFactor(1, 1)
+    self.detailsW = Details(self.comm)                      # Details: main window places it in the right dock
 
     # Layout
     self.mainLayout = QVBoxLayout()
     self.mainLayout.setContentsMargins(0, 0, 0, 0)
-    self.mainLayout.addWidget(self.splitter)
+    self.mainLayout.addWidget(self.tabWidget)
     self.setLayout(self.mainLayout)
 
     # Signals
     self.comm.docTypesChanged.connect(self.paint)
     self.comm.changeProject.connect(self.onChangeProject)
     self.comm.changeTable.connect(self.onChangeTable)
+    self.comm.reloadViews.connect(self.onReloadViews)
+    self.comm.backendThread.worker.beSendTable.connect(self.onGetData)
     self.tabWidget.currentChanged.connect(self.onTabChanged)
-    self.detailsW.becameVisible.connect(self.resizeDetailsSplitter)
 
 
   @Slot()
@@ -126,11 +122,18 @@ class Body(QWidget):
     return tabIcon
 
 
-  @Slot()
-  def resizeDetailsSplitter(self) -> None:
-    """Set the details sidebar to the configured width after it becomes visible"""
-    detailsWidth = int(self.comm.configuration['uiState']['detailsWidth'])
-    self.splitter.setSizes([self.splitter.width() - detailsWidth, detailsWidth])
+  @Slot(pd.DataFrame, str)
+  def onGetData(self, projects: pd.DataFrame, docType: str) -> None:
+    """Start again without a project if the one in Home was removed; the sidebar then opens the first one
+
+    Args:
+      projects (pd.DataFrame): all projects, incl. hidden ones
+      docType (str): document type; only 'x0' is used here
+    """
+    home = self.tabWidget.widget(0)
+    if docType == 'x0' and isinstance(home, Project) and home.projID and home.projID not in projects['id'].values:
+      self.comm.projectID = ''
+      self.comm.docTypesChanged.emit()
 
 
   @Slot(str, str)
@@ -165,6 +168,12 @@ class Body(QWidget):
         return
 
 
+  @Slot()
+  def onReloadViews(self) -> None:
+    """Reload the sidebar and the open tab"""
+    self.onTabChanged(self.tabWidget.currentIndex())
+
+
   @Slot(int)
   def onTabChanged(self, index: int) -> None:
     """What happens when tab is changed -> new table
@@ -182,7 +191,10 @@ class Body(QWidget):
     if isinstance(widget, Project):
       self.comm.changeDetails.emit(DetailContext())                                            # close details
       if widget.projID:                                       # reload: tables may have changed docs meanwhile
+        self.comm.projectID = widget.projID                        # lists of the whole project group reset it
+        self.comm.changeSidebar.emit('')
         widget.change(widget.projID, '')
     elif isinstance(widget, TableView):
       docType = widget.docType
       self.comm.changeTable.emit(docType, '', '')
+      self.comm.changeSidebar.emit('')

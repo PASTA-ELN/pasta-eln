@@ -32,6 +32,7 @@ class Communicate(QObject):
                                                 #      can also be used for hiding the details on right side if nothing to show
   changeDetails      = Signal(object)           # DetailContext sent from the project tree or a table to Details
   changeProject      = Signal(str, str)         # send docID,projectID from sidebar or main-table to projects
+  reloadViews        = Signal()                 # reload sidebar and open tab, e.g. after synchronization
   stopSequentialEdit = Signal()                 # in sequential edit, stop if there is a cancel
   # send data or data-request to backend
   commSendConfiguration = Signal(dict, str, bool)# send configuration, project-group-name, allowMigration to backend
@@ -70,12 +71,8 @@ class Communicate(QObject):
     self.configuration, self.projectGroup = getConfiguration(projectGroup)
     if not self.configuration:
       return
-    self.basePath = Path(self.configuration['projectGroups'][self.projectGroup]['local']['path'])
-    self.addOnPath = self.configuration['projectGroups'][self.projectGroup]['addOnDir']
-    if self.addOnPath not in sys.path:
-      sys.path.insert(0, self.addOnPath)                                                # for frontend process
-    logging.info('Initial python path: %s', sys.path)
-    logging.info('Backend initialized with basePath %s and prepend addOnPath %s', self.basePath, self.addOnPath)
+    self.basePath  = Path()                                                                   # set in start()
+    self.addOnPath = ''
 
     # Data storage for all widgets
     self.docTypesTitles:dict[str,dict[str,str]] = {}# docType: {'title':title,'icon':icon,'shortcut':shortcut}
@@ -146,12 +143,15 @@ class Communicate(QObject):
     return defaultDataHierarchyNode
 
 
-  def start(self, projectGroup:str='') -> None:
+  def start(self, projectGroup:str='') -> bool:
     """
     Start the backend thread
 
     Args:
       projectGroup (str): project group to use, if empty use the one from initialization
+
+    Returns:
+      bool: False if the user declined to upgrade an old database: nothing changed
     """
     dbPath = Path(self.configuration['projectGroups'][projectGroup or self.projectGroup]['local']['path'])/'pastaELN.db'
     allowMigration = False
@@ -166,11 +166,21 @@ class Communicate(QObject):
         if not allowMigration:
           if not self.docTypesTitles:                                    # program start: no usable database
             sys.exit(0)
-          return                                                                 # keep current project group
-    if projectGroup and projectGroup != self.projectGroup:                    # project of old group is invalid
-      self.projectGroup = projectGroup
+          return False                                                            # keep current project group
+    self.projectGroup = projectGroup or self.projectGroup
+    if dbPath.parent != self.basePath:                        # the open project is not in the new data folder
       self.projectID = ''
+    if self.addOnPath and self.addOnPath in sys.path:      # drop previous folder; '' at first call is the cwd
+      sys.path.remove(self.addOnPath)
+    configProjectGroup = self.configuration['projectGroups'][self.projectGroup]
+    self.basePath  = Path(configProjectGroup['local']['path'])
+    self.addOnPath = configProjectGroup['addOnDir']
+    # WARNING: if an add-on imports a helper file by its plain name (e.g. 'import common'), Python keeps the
+    #   first project group's copy in sys.modules. Restart the application to load the new group's helper.
+    sys.path.insert(0, self.addOnPath)                                                  # for frontend process
+    logging.info('Project group %s: basePath %s, addOnPath %s', self.projectGroup, self.basePath, self.addOnPath)
     self.commSendConfiguration.emit(self.configuration, projectGroup or self.projectGroup, allowMigration)
+    return True
 
 
   def shutdownBackendThread(self) -> None:

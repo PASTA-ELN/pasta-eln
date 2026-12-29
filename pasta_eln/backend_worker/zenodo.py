@@ -22,17 +22,16 @@ class ZenodoClient(RepositoryClient):
 
 
   def checkServer(self) -> tuple[bool, str]:
-    """ VOID TEST SINCE ZENODO DOES NOT HAVE A SERVER TEST
-
-    Checks if the data-verse server is reachable
-
-    Returns (tuple(bool, Any)):
-      A tuple of (success, a message) is returned
+    """
+    Checks if the server accepts the API key, at the address that the upload uses
 
     Returns:
       tuple[bool, str]: Connection-test success and its diagnostic message
     """
-    return True, 'VOID TEST'
+    resp = requests.get(f'{self.serverUrl}/api/deposit/depositions', params={'size':1}, headers=self.headers1, timeout=10)
+    if resp.status_code == 200 and isinstance(resp.json(), list):
+      return True, 'Zenodo accepts the API key'
+    return False, f'{self.serverUrl} does not accept this API key. Status: {resp.status_code}'
 
 
   def checkAPIKey(self) -> bool:
@@ -111,7 +110,7 @@ class ZenodoClient(RepositoryClient):
         'description': metadata['description'],
         'creators': [
             {'name': f"{author['last']}, {author['first']}",
-             'affiliation': author['organizations'][0]['organization'],
+             'affiliation': next((i['organization'] for i in author['organizations']), ''),
              'orcid': author['orcid'],
              'email': author['email']},
         ],

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tokenize
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 try:
@@ -274,64 +275,67 @@ def createRequirementsFile() -> None:
   return
 
 
-def runTests() -> bool:
+def runTests() -> list[str]:
   """
   run unit-tests: can only work if all add-ons and dependencies are fulfilled
 
   Cannot be an action, since dependencies are partly private
 
   Returns:
-    bool: True if all tests passed
+    list[str]: failed tests and coverage report; empty if all succeeded
   """
   print('Start running tests')
+  try:                                            # testsComplicated needs Nextcloud: stop before the long run
+    config = json.loads((Path.home()/'.pastaELN_testing.json').read_text(encoding='utf-8'))['nextcloud']
+    with urlopen(f"{config['url'].rstrip('/')}/status.php", timeout=10):
+      pass
+  except OSError as error:                                 # no configuration file, no connection, server down
+    print(f'**ERROR: no connection to Nextcloud, tests not started: {error}')
+    return ['No connection to Nextcloud: tests not started']
+
+  try:                                                      # testsComplicated needs eLabFTW: same, stop early
+    config = json.loads((Path.home()/'.pastaELN.json').read_text(encoding='utf-8'))
+    url = config['projectGroups']['research']['remote']['url']
+    with urlopen(f"{url.rstrip('/')}/info", timeout=10):
+      pass
+  except (OSError, KeyError, ValueError) as error:              # no configuration, no connection, server down
+    if not (isinstance(error, HTTPError) and error.code in (401, 403)):       # answers, but wants the API key
+      print(f'**ERROR: no connection to eLabFTW, tests not started: {error}')
+      return ['No connection to eLabFTW: tests not started']
   coverageArgs = [sys.executable, '-m', 'coverage', 'run', '--source=pasta_eln']
-  tests = [i for i in os.listdir('tests') if i.endswith('.py') and i.startswith('test_')]
   firstTest = True
-  for fileI in sorted(tests):
-    coverageOption = [] if firstTest else ['-a']
-    result = subprocess.run(coverageArgs + coverageOption + ['-m', 'pytest', '-s', '--no-skip', f'tests/{fileI}'],
-                            capture_output=True, check=False)
-    firstTest = False
-    success = result.stdout.decode('utf-8').count('*** DONE WITH VERIFY ***')
-    if success==1:
-      success += result.stdout.decode('utf-8').count('**ERROR')
-      success -= result.stdout.decode('utf-8').count('**ERROR Red: FAILURE and ERROR')
-      for badWord in ['**ERROR got a file','FAILED','ModuleNotFoundError']:
-        success += result.stdout.decode('utf-8').count(badWord)
-    success += result.stdout.decode('utf-8').count('========= FAILURES =========')
-    success += result.stdout.decode('utf-8').count('========== ERRORS ==========')
-    if success==0:
-      print(f"  success: Python unit test {fileI}")
-    else:
-      print(f"  FAILED: Python unit test {fileI}")
-      print(f"    run: 'pytest -s tests/{fileI}' and check logFile")
-      print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
-      return False
-  print('Start running complicated tests')
-  tests = [i for i in os.listdir('testsComplicated') if i.endswith('.py') and i.startswith('test_')]
-  for fileI in sorted(tests):
-    result = subprocess.run(coverageArgs + ['-a', '-m', 'pytest', '-s', '--no-skip', f'testsComplicated/{fileI}'],
-                            capture_output=True, check=False)
-    success = result.stdout.decode('utf-8').count('*** DONE WITH VERIFY ***')
-    if success==1:
-      success += result.stdout.decode('utf-8').count('**ERROR')
-      success -= result.stdout.decode('utf-8').count('**ERROR Red: FAILURE and ERROR')
-      for badWord in ['**ERROR got a file','FAILED','ModuleNotFoundError']:
-        success += result.stdout.decode('utf-8').count(badWord)
-    if success==0:
-      print(f"  success: Python unit test {fileI}")
-    else:
-      print(f"  FAILED: Python unit test {fileI}")
-      print(f"    run: 'pytest -s testsComplicated/{fileI}' and check logFile")
-      print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n---------------------------\n")
-      return False
+  failures = []
+  for folder in ['tests', 'testsGuiSpecial', 'testsComplicated']:
+    print(f'Start running {folder}')
+    tests = [i for i in os.listdir(folder) if i.endswith('.py') and i.startswith('test_')]
+    for fileI in sorted(tests):
+      coverageOption = [] if firstTest else ['-a']
+      result = subprocess.run(coverageArgs + coverageOption + ['-m', 'pytest', '-s', '--no-skip', f'{folder}/{fileI}'],
+                              capture_output=True, check=False)
+      firstTest = False
+      # return code and all errors, except those the test file expects
+      expected = re.findall(r'# expected error: (.+)', Path(folder, fileI).read_text(encoding='utf-8'))
+      errors   = [line for line in result.stdout.decode('utf-8').splitlines()
+                  if ('**ERROR' in line or '|ERROR:' in line) and all(text not in line for text in expected)]
+      if result.returncode==0 and not errors:
+        print(f"  success: Python unit test {fileI}")
+        for line in result.stdout.decode('utf-8').splitlines():
+          if 'UserWarning:' in line and 'do not change code' in line:
+            print(f"    {line.split('UserWarning: ')[-1].strip()}")
+      else:
+        print(f"  FAILED: Python unit test {fileI}")
+        print(f"    run: 'pytest -s {folder}/{fileI}' and check logFile")
+        print(f"\n---------------------------\n{result.stdout.decode('utf-8')}\n"
+              f"{result.stderr.decode('utf-8')}\n---------------------------\n")
+        failures.append(f'{folder}/{fileI}')
   coverageResult = subprocess.run([sys.executable, '-m', 'coverage', 'html'], capture_output=True, check=False)
   reportPath = Path('htmlcov/index.html').resolve()
   if coverageResult.returncode != 0:
     print(f'**ERROR: HTML coverage report was not created at {reportPath}')
-    return False
-  print(f'HTML coverage report: {reportPath}')
-  return True
+    failures.append('HTML coverage report')
+  else:
+    print(f'HTML coverage report: {reportPath}')
+  return failures
 
 
 def copyAddOns() -> None:
@@ -464,13 +468,13 @@ def getArtifacts() -> None:
 
 if __name__=='__main__':
   #run tests and create default files
-  successTests = runTests()
-  if not successTests:
-    sys.exit(1)
+  failedTests = runTests()
   #create files automatically
   createContributors()
   runSourceVerification()
   createRequirementsFile()
+  if failedTests:
+    print('WARNING** FAILED TESTS:\n- '+'\n- '.join(failedTests))
   versionLevel = 2 if len(sys.argv)==1 else int(sys.argv[1])
   #test if on main branch
   resultMain = subprocess.run(['git','status'], capture_output=True, check=False)

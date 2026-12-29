@@ -1,26 +1,21 @@
 """ config tab on GUI / Appearance / Interface elements """
-from collections.abc import Callable
-from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QLabel,
-                               QLineEdit, QMessageBox, QVBoxLayout)
-from ...configuration_file import saveConfiguration
+from typing import Any
+from PySide6.QtWidgets import QComboBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QVBoxLayout
 from ...constants import configurationGUI
-from ...installation_tools import hardRestart
 from ..gui_communicate import Communicate
+from .tab import ConfigurationTab
 
 
-class ConfigurationGUI(QDialog):
+class ConfigurationGUI(ConfigurationTab):
   """ config tab on GUI / Appearance / Interface elements """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[bool],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): Shared communication object
-      callbackFinished (function): callback function to call upon end
     """
-    super().__init__()
-    self.comm = comm
-    self.callbackFinished = callbackFinished
+    super().__init__(comm)
     self.sectionGroups:dict[str, QGroupBox] = {}
     #GUI elements
     if hasattr(self.comm, 'configuration'):
@@ -42,43 +37,34 @@ class ConfigurationGUI(QDialog):
         if label == 'appearance':
           self.detailsLevel.currentTextChanged.connect(self.updateAdvancedVisibility)# type: ignore[attr-defined]
       self.updateAdvancedVisibility(self.detailsLevel.currentText())# type: ignore[attr-defined]
-    #final button box
-    buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-    buttonBox.clicked.connect(self.closeDialog)
-    mainL.addWidget(buttonBox)
     self.setStyleSheet(f"QLineEdit, QComboBox {{ {self.comm.palette.get('secondaryText', 'color')} }}")
     #TODO allow users to switch of info after extractor success
 
 
-  def closeDialog(self, btn: QAbstractButton) -> None:
+  def save(self, configuration:dict[str,Any]) -> str:
     """
-    Save changes to hard-disk
+    Store the entries
+
     Args:
-      btn (QAbstractButton): button that closed the dialog
+      configuration (dict): configuration to change
+
+    Returns:
+      str: reason for a restart; empty if none is required
     """
-    if btn.text().endswith('Cancel'):
-      self.reject()
-      self.callbackFinished(False)
-    else:
-      oldTheme = self.comm.configuration['GUI'].get('theme')
-      for items in configurationGUI.values():
-        for k in items.keys():
-          try:
-            widget = getattr(self, k)
-            if k == 'scanExcludePatterns':
-              newList = [item.strip() for item in widget.text().split(',') if item.strip()]
-              self.comm.configuration['scanExcludePatterns'] = newList
-            else:
-              self.comm.configuration['GUI'][k] = int(widget.currentText())
-          except ValueError:                                                         # not a number: keep text
-            self.comm.configuration['GUI'][k] = getattr(self, k).currentText()
-      saveConfiguration(self.comm.configuration)
-      if self.comm.configuration['GUI'].get('theme') != oldTheme and QMessageBox.question(self, 'Restart required',
-         'The color style is applied after a restart. Restart now?') == QMessageBox.StandardButton.Yes:
-        hardRestart()                               # theme colors are cached by many widgets: restart for all
-      self.accept()
-      self.callbackFinished(True)
-    return
+    oldTheme = configuration['GUI'].get('theme')
+    for items in configurationGUI.values():
+      for k in items.keys():
+        try:
+          widget = getattr(self, k)
+          if k == 'scanExcludePatterns':
+            configuration[k] = [item.strip() for item in widget.text().split(',') if item.strip()]
+          else:
+            configuration['GUI'][k] = int(widget.currentText())
+        except ValueError:                                                           # not a number: keep text
+          configuration['GUI'][k] = getattr(self, k).currentText()
+    if configuration['GUI'].get('theme') != oldTheme:                # theme colors are cached by many widgets
+      return 'The color style is applied after a restart.'
+    return ''
 
 
   def updateAdvancedVisibility(self, detailsLevel:str) -> None:

@@ -1,38 +1,38 @@
 """ Main class of config tab on authors """
+import copy
 import logging
 import re
-from collections.abc import Callable
 from enum import Enum
 from typing import Any
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QVBoxLayout, QWidget)
-from ...configuration_file import getORCIDName, getRORIDLabel, saveConfiguration
+from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from ...configuration_file import getORCIDName, getRORIDLabel
 from ..gui_communicate import Communicate
 from ..gui_style import SPACE, Button
+from ..message_dialog import showMessage
+from .tab import ConfigurationTab
 
 
-class ConfigurationAuthors(QDialog):
+class ConfigurationAuthors(ConfigurationTab):
   """ Main class of config tab on authors
 
   FOR NOW: only one author (one self) can be added to align with GDPR
   """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[bool],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): Shared communication object
-      callbackFinished (function): callback function to call upon end
     """
-    super().__init__()
-    self.comm = comm
-    self.callbackFinished = callbackFinished
+    super().__init__(comm)
     mainL = QVBoxLayout(self)
     self.textFields:dict[str, QLineEdit] = {}
 
     #GUI elements
     if hasattr(self.comm, 'configuration'):
-      self.author = self.comm.configuration['authors'][0]
+      self.author = copy.deepcopy(self.comm.configuration['authors'][0])
+      if not self.author['organizations']:                                           # always one to type into
+        self.author['organizations'] = [{'rorid':'', 'organization':''}]
       authorForm = QWidget()
       self.tabAuthorL = QFormLayout(authorForm)
       self.tabAuthorL.setContentsMargins(SPACE.M, SPACE.M, SPACE.M, SPACE.M)
@@ -59,11 +59,7 @@ class ConfigurationAuthors(QDialog):
       self.userRorid = self.addRowText('rorid','RORID')
       self.userOrg   = self.addRowText('organization','Organization')
 
-    #final button box
     mainL.addStretch(1)
-    buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-    buttonBox.clicked.connect(self.closeDialog)
-    mainL.addWidget(buttonBox)
 
     #initialize
     self.orgaCbPreviousIndex = 0
@@ -85,7 +81,7 @@ class ConfigurationAuthors(QDialog):
     """
     self.textFields[item]  = QLineEdit()
     if item in {'organization','rorid'}:
-      self.textFields[item].setText(self.author['organizations'][0][item] if self.author['organizations'] else '')
+      self.textFields[item].setText(self.author['organizations'][0][item])
     else:
       self.textFields[item].setText(self.author[item])
     self.textFields[item].setAccessibleName(item)
@@ -102,12 +98,21 @@ class ConfigurationAuthors(QDialog):
     sender = self.sender().accessibleName()                                       # type: ignore[attr-defined]
     if sender == 'rorid':
       if re.match(r'^\w{9}$', self.userRorid.text().strip() ) is not None:
-        if label:= getRORIDLabel(self.userRorid.text().strip()):
+        try:
+          label = getRORIDLabel(self.userRorid.text().strip())
+        except Exception as e:
+          showMessage(self, 'Configuration error', f'Could not get the name of this organization from ror.org: {e}')
+          return
+        if label:
           self.userOrg.setText(label)
           self.orgaCB.setItemText(self.orgaCB.currentIndex(), label)
     elif sender == 'orcid':
       if re.match(r'^\w{4}-\w{4}-\w{4}-\w{4}$', self.userOrcid.text().strip() ) is not None:
-        first, last = getORCIDName(self.userOrcid.text().strip())
+        try:
+          first, last = getORCIDName(self.userOrcid.text().strip())
+        except Exception as e:
+          showMessage(self, 'Configuration error', f'Could not get the name of this person from orcid.org: {e}')
+          return
         self.userFirst.setText(first)
         self.userLast.setText(last)
     elif sender == 'organization':
@@ -117,35 +122,32 @@ class ConfigurationAuthors(QDialog):
     return
 
 
-  def closeDialog(self, btn: Button) -> None:
+  def save(self, configuration:dict[str,Any]) -> str:
     """
-    cancel or save entered data
+    Store the entries
 
     Args:
-      btn (QButton): save or cancel button
+      configuration (dict): configuration to change
+
+    Returns:
+      str: reason for a restart; empty if none is required
     """
-    if btn.text().endswith('Cancel'):
-      self.reject()
-    else:
-      self.author['first'] = self.userFirst.text().strip()
-      self.author['last']  = self.userLast.text().strip()
-      self.author['title'] = self.userTitle.text().strip()
-      self.author['email'] = self.userEmail.text().strip()
-      self.author['orcid'] = self.userOrcid.text().strip()
-      j = self.orgaCB.currentIndex()
-      if j>-1:
-        self.author['organizations'][j]['organization'] = self.userOrg.text().strip()
-        self.author['organizations'][j]['rorid']        = self.userRorid.text().strip()
-      self.comm.configuration['authors'][0] = self.author
-      saveConfiguration(self.comm.configuration)
-      self.comm.commSendConfiguration.emit(self.comm.configuration, self.comm.projectGroup, False)
-    self.callbackFinished(False)
-    return
+    self.author['first'] = self.userFirst.text().strip()
+    self.author['last']  = self.userLast.text().strip()
+    self.author['title'] = self.userTitle.text().strip()
+    self.author['email'] = self.userEmail.text().strip()
+    self.author['orcid'] = self.userOrcid.text().strip()
+    organization = self.author['organizations'][self.orgaCB.currentIndex()]
+    organization['organization'] = self.userOrg.text().strip()
+    organization['rorid']        = self.userRorid.text().strip()
+    configuration['authors'][0] = self.author
+    return ''
 
 
   def execute(self, command:list[Any]) -> None:
     """
-    Save changes to hard-disk
+    Change the list of organizations
+
     Args:
       command (list[Any]): command emitted by the associated control
     """
@@ -154,9 +156,7 @@ class ConfigurationAuthors(QDialog):
       if len(self.author['organizations'])<self.orgaCB.count():
         self.author['organizations'].append({'rorid':'', 'organization':''})
       self.orgaCB.setCurrentText('- new -')
-      self.userRorid.setEnabled(True)
       self.userRorid.setText('')
-      self.userOrg.setEnabled(True)
       self.userOrg.setText('')
     elif command[0] is Command.DELETE:
       k = self.orgaCB.currentIndex()
@@ -164,10 +164,9 @@ class ConfigurationAuthors(QDialog):
         self.author['organizations'].pop(k)
         self.lockSelfAuthor = True
         self.orgaCB.removeItem(k)
-      if self.orgaCB.currentIndex()==-1:
-        self.userRorid.setEnabled(False)
-        self.userOrg.setEnabled(False)
       self.lockSelfAuthor = False
+      if self.orgaCB.count()==0:                                                     # always one to type into
+        self.execute([Command.ADD])
     elif command[0] is Command.CHANGE and self.author['organizations']:
       j = self.orgaCbPreviousIndex
       if j<len(self.author['organizations']) and not self.lockSelfAuthor:

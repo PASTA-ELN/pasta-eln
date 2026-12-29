@@ -165,14 +165,9 @@ class Backend(CliMixin):
     # collect structure-doc and prepare
     if doc['type'][0] and doc['type'][0][0]=='x' and doc['type'][0]!='x0' and childNum is None:
       #should not have childnumber in other cases
-      thisStack = '/'.join(hierStack)+'/'
-      view = self.db.getView('viewHierarchy/viewHierarchy', startKey=thisStack)#not faster with cT.getChildren
-      childNum = 0
-      for item in view:
-        if item['value'][1][0][0]!='x':
-          continue
-        if thisStack == '/'.join(item['key'].split('/')[:-1])+'/':               #remove last item from string
-          childNum += 1
+      view = self.db.getView('viewHierarchy/viewHierarchyAll', startKey='/'.join(hierStack)+'/')# incl. hidden folders
+      childNum = max((item['value'][0] for item in view if item['value'][1][0][0]=='x' and
+                      item['key'].split('/')[:-1]==hierStack), default=-1) + 1
 
     # find path name on local file system; name can be anything
     if self.cwd is not None and 'name' in doc:
@@ -185,7 +180,7 @@ class Backend(CliMixin):
         #  new: below the current project/step/task
         parentDirectory = self.cwd.parent if edit else self.cwd
         operation = 'u'
-        path = parentDirectory/createDirName(doc, childNum, self.cwd)#update,or create (if new doc, update ignored anyhow)
+        path = parentDirectory/createDirName(doc, childNum, parentDirectory, self.basePath)#update,or create (if new doc, update ignored anyhow)
       else:
         #measurement, sample, procedure
         dataHash = '' if edit else doc.get('dataHash', '')          # new doc: reuse hash from scan, no rehash
@@ -269,6 +264,134 @@ class Backend(CliMixin):
       else:
         (self.basePath/path).mkdir(exist_ok=True)#if exist, create again; moving not necessary since directory moved in changeHierarchy
       (self.basePath/path/DIR_META_FILE).write_text(json.dumps(doc, ensure_ascii=False), encoding='utf-8')
+    return doc
+
+
+  def moveItem(self, docID:str, stackOld:list[str], stackNew:list[str], childNew:int, showAll:bool=True,
+               fileName:str='') -> None:
+    """
+    Move an item or folder incl. its children to another position or parent, in the database and on disk
+
+    Args:
+      docID (str): id of the item to move
+      stackOld (list): ids of the present parents
+      stackNew (list): ids of the new parents; empty to not assign it to a project
+      childNew (int): row in the new parent where the item is inserted, before it is taken from its old row
+      showAll (bool): childNew counts all items; if false, only those that are not hidden
+      fileName (str): name of its file, to identify it if the same file is several times in the old parent
+
+    Raises:
+      ValueError: item is not at this location
+    """
+    def getSiblings(stack:list[str], allItems:bool) -> list[tuple[str,int,int]]:
+      """ Items in a parent, in their order
+
+      Args:
+        stack (list): ids of the parent and its parents
+        allItems (bool): include hidden items
+
+      Returns:
+        list: docID, index of branch, child-number
+      """
+      if not stack:                                                         # not assigned items have no order
+        return []
+      view = self.db.getView('viewHierarchy/viewHierarchy'+('All' if allItems else ''), startKey='/'.join(stack))
+      siblings = [(i['id'], i['value'][4], i['value'][0]) for i in view if i['key'].split('/')[:-1]==stack]
+      return sorted(siblings, key=lambda i: (i[2], i[0]))
+
+    self.db.cursor.execute('SELECT idx, path FROM branches WHERE id=? AND stack=? ORDER BY idx',
+                           (docID, '/'.join(stackOld+[docID])))
+    branches = self.db.cursor.fetchall()
+    if not branches:
+      raise ValueError('The item is not at this location any more. Open the project again.')
+    idx = next((i for i, path in branches if Path(path).name==fileName), branches[0][0])
+    # new order in the new parent; None = moved item
+    siblings = getSiblings(stackNew, True)
+    shown    = siblings if showAll else getSiblings(stackNew, False)
+    row      = siblings.index(shown[childNew]) if childNew<len(shown) else len(siblings)
+    order    = [i for i in [*siblings[:row], None, *siblings[row:]] if i is None or i[:2]!=(docID, idx)]
+    # last one first: next number is free, folder names include the number
+    for child, sibling in reversed(list(enumerate(order))):
+      if sibling is not None and sibling[2]<child:
+        self.db.updateBranch(sibling[0], sibling[1], child)
+    # item in question: its path could have changed in the previous step
+    doc  = self.db.getDoc(docID)
+    self.db.cursor.execute('SELECT path FROM branches WHERE id=? AND idx=?', (docID, idx))
+    path = self.db.cursor.fetchone()[0]
+    if path!='*' and not path.startswith('http') and (stackNew!=stackOld or docID[0]=='x'):
+      parentDir = Path(self.db.getDoc(stackNew[-1])['branch'][0]['path'])
+      if docID[0]=='x':
+        target = parentDir/createDirName(doc, order.index(None), parentDir, self.basePath)
+      else:
+        source = Path(path)
+        target = parentDir/source.name
+        number = 1
+        while target!=source and (self.basePath/target).exists():                     # never overwrite a file
+          target = parentDir/f'{source.stem}_{number}{source.suffix}'
+          number += 1
+      path = target.as_posix()
+    self.db.updateBranch(docID, idx, order.index(None), stackNew, path)
+    # close the gaps
+    for child, sibling in enumerate(order):
+      if sibling is not None and sibling[2]>child:
+        self.db.updateBranch(sibling[0], sibling[1], child)
+    if stackNew!=stackOld:
+      for child, sibling in enumerate(getSiblings(stackOld, True)):
+        if sibling[2]!=child:
+          self.db.updateBranch(sibling[0], sibling[1], child)
+    return
+
+
+  def removeItem(self, docID:str, stack:str='') -> dict[str,Any]:
+    """
+    Remove an item, folder or project incl. its children from the database, and rename its file/folder to trash_...
+
+    Args:
+      docID (str): id of the item to remove
+      stack (str): only remove this location, / separated and including the docID; if empty, remove everywhere
+
+    Returns:
+      dict: document that was removed
+
+    Raises:
+      ValueError: item is not at this location
+    """
+    doc = self.db.getDoc(docID)
+    if len(doc['branch'])==1 or not stack:
+      branches = doc['branch']
+      doc = self.db.remove(docID)
+    else:
+      branches = [i for i in doc['branch'] if '/'.join(i['stack']+[docID])==stack]
+      if len(branches)!=1:
+        raise ValueError(f'Cannot find location {stack} for item.')
+      self.db.remove(docID, stack)
+    # rename on disk
+    renamedPaths = set()
+    for branch in branches:
+      if branch.get('path', None) is None or branch['path'] in renamedPaths:
+        continue
+      oldPath = self.basePath/branch['path']
+      if not oldPath.exists():
+        continue
+      if oldPath.is_dir() and {i.name for i in oldPath.iterdir()} <= {'.id_pastaELN.json'}:# empty folder: remove
+        (oldPath/'.id_pastaELN.json').unlink(missing_ok=True)
+        oldPath.rmdir()
+        renamedPaths.add(branch['path'])
+        continue
+      newPath = oldPath.parent/f'trash_{oldPath.name}'
+      nextIteration = 1
+      while newPath.exists():
+        newPath = oldPath.parent/f'trash_{oldPath.name}_{nextIteration}'
+        nextIteration += 1
+      if oldPath != newPath:
+        oldPath.rename(newPath)
+        renamedPaths.add(branch['path'])
+    # go through children, remove from DB: include hidden children
+    for branch in branches:        # only remove branches inside deleted subtree; keep those in other projects
+      prefix = '/'.join(branch['stack']+[docID])
+      children = self.db.getView('viewHierarchy/viewHierarchyAll', startKey=prefix)
+      for childID in {line['id'] for line in children if line['id']!=docID}:
+        self.db.remove(childID, prefix)
     return doc
 
 
@@ -376,17 +499,12 @@ class Backend(CliMixin):
             childNum = doc['branch'][0]['child']
             newPath = path
           else:
-            #determine childNumber
-            thisStack = '/'.join(hierStack)
-            view = self.db.getView('viewHierarchy/viewHierarchy', startKey=thisStack)
-            childNum = 0
-            for item in view:
-              if item['value'][1][0]=='x0' or item['value'][1][0][0]!='x':
-                continue
-              if thisStack == ' '.join(item['key'].split(' ')[:-1]):            # remove last item from string
-                childNum += 1
+            # next free number in the new parent, incl. hidden folders
+            view = self.db.getView('viewHierarchy/viewHierarchyAll', startKey='/'.join(hierStack)+'/')
+            childNum = max((item['value'][0] for item in view if item['value'][1][0][0]=='x' and
+                            item['key'].split('/')[:-1]==hierStack), default=-1) + 1
             parentPath = Path(path).parent
-            newPath = (parentPath/createDirName(doc, childNum, parentPath)).as_posix()#update,or create (if new doc, update ignored anyhow)
+            newPath = (parentPath/createDirName(doc|{'branch':[{'path':path}]}, childNum, parentPath, self.basePath)).as_posix()#update,or create (if new doc, update ignored anyhow)
             if path == newPath:
               pass
             elif (self.basePath/newPath).exists():                           # can be either file or directory

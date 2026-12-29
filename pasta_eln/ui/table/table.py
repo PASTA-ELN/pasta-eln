@@ -22,11 +22,9 @@ from pasta_eln.ui.gui_communicate import Communicate
 from pasta_eln.ui.gui_style import SPACE, Button, ButtonStyle, Widget, formatTag
 from pasta_eln.ui.palette import nameColor
 from pasta_eln.ui.table.filter_row import FilterRow
-from pasta_eln.ui.table.pandas_table_model import PandasTableModel
+from pasta_eln.ui.table.pandas_table_model import NUMBER, PandasTableModel
 from pasta_eln.ui.table.table_header import TableHeader
 from pasta_eln.ui.workplan_creator.workplan_creator_dialog import WorkplanCreatorDialog
-
-NUMBER = r'([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)'                              # number in filters and table cells
 
 
 class TableView(Widget):
@@ -42,7 +40,7 @@ class TableView(Widget):
     self.comm = comm
     self.docType = docType
     self.data = pd.DataFrame()                                               # raw data received from database
-    self.tableData = pd.DataFrame()                                             # data to display in the table
+    self.model = PandasTableModel(pd.DataFrame())                         # filtered and sorted list on screen
     self.showAll = self.comm.configuration['uiState']['showHiddenListItems']
     self.filterRows: list[FilterRow] = []
     self.detailsDocID = ''
@@ -60,8 +58,8 @@ class TableView(Widget):
     self.subTypeCombo.currentTextChanged.connect(self.onSubTypeChanged)
     self.buttonbarL.addWidget(self.subTypeCombo)
     self.buttonbarL.addStretch()
-    self.newEntryButton = Button('New item', self, Command.NEW_ENTRY, self.buttonbarL, icon='ri.add-fill',
-                                 style=ButtonStyle.HIGHLIGHTED)
+    self.addItemButton = Button('Add item', self, Command.ADD_ITEM, self.buttonbarL, icon='ri.add-fill',
+                                style=ButtonStyle.HIGHLIGHTED)
     self.actionButton   = Button('Actions',   self, layout=self.buttonbarL, icon='ri.task-line',
                                style=ButtonStyle.PRIMARY)
     self.actionMenu = QMenu(self)
@@ -102,6 +100,7 @@ class TableView(Widget):
 
     # Table and gallery occupy the same content area
     self.table = QTableView()
+    self.table.setModel(self.model)
     self.table.clicked.connect(self.onCellClicked)
     self.table.doubleClicked.connect(self.onCellDoubleClicked)
     self.table.setAlternatingRowColors(True)
@@ -175,17 +174,33 @@ class TableView(Widget):
       data (pd.DataFrame): The table data
       docType (str): The type of documents
     """
-    if docType == self.docType:
-      self.data = data
-      if self.detailsDocID and self.detailsDocID not in data.id.values:
-        self.comm.changeDetails.emit(DetailContext())
-      self.paint()
+    if docType != self.docType:
+      return
+    if docType == 'x0' and not self.showAll:                               # backend always sends all projects
+      data = data[~data['show'].str.contains('F')]
+    self.data = data
+    if self.detailsDocID and self.detailsDocID not in data.id.values:
+      self.comm.changeDetails.emit(DetailContext())
+    # filters follow a change of the columns
+    columns = [column for column in data.columns if column not in ('id', 'show', '_tags')]
+    for filterRow in list(self.filterRows):
+      current = filterRow.column.currentText()
+      if current and current not in columns:
+        self.removeFilter(filterRow)
+        continue
+      filterRow.column.blockSignals(True)
+      filterRow.column.clear()
+      filterRow.column.addItems(columns)
+      filterRow.column.setCurrentText(current)
+      filterRow.column.blockSignals(False)
+    self.paint()
 
 
   def paint(self) -> None:
     """Rebuild the list after data, filtering, or visibility changes"""
     header = self.table.horizontalHeader()
-    sortSection = header.sortIndicatorSection()
+    sortColumn = self.model.headerData(header.sortIndicatorSection(), Qt.Orientation.Horizontal) \
+                 if 0 < header.sortIndicatorSection() < self.model.columnCount() else ''
     sortOrder = header.sortIndicatorOrder()
     baseType = self.docType.split('/')[0]
     titles = [value['title'] for key, value in self.comm.docTypesTitles.items() if key.split('/')[0] == baseType]
@@ -197,33 +212,36 @@ class TableView(Widget):
       self.subTypeCombo.setCurrentText(self.comm.docTypesTitles[self.docType]['title'])
     self.subTypeCombo.blockSignals(False)
 
-    self.tableData, documentIds = self.filteredTableData()
+    tableData, documentIds = self.filteredTableData()
     tagsById = self.data.set_index('id')['tags'].to_dict() if 'tags' in self.data else {}
     colors = [nameColor(tagsById.get(docID, [])) for docID in documentIds]
-    model = PandasTableModel(self.tableData, documentIds, colors)
-    self.table.setModel(model)
-    if 0 < sortSection < model.columnCount():
-      model.sort(sortSection, sortOrder)
-      header.setSortIndicator(sortSection, sortOrder)
-    model.rowCheckChanged.connect(self.onRowCheckChanged)
+    self.model = PandasTableModel(tableData, documentIds, colors)
+    self.table.setModel(self.model)
+    sortSection = tableData.columns.to_list().index(sortColumn)+1 if sortColumn in tableData.columns else 0
+    if sortSection:
+      self.model.sort(sortSection, sortOrder)
+    header.setSortIndicator(sortSection, sortOrder)
+    self.model.rowCheckChanged.connect(self.onRowCheckChanged)
     self.table.selectionModel().selectionChanged.connect(self.synchronizeSelectionAndCheckbox)
     self.table.resizeColumnsToContents()
     normalizeColumns(self.table)
     self.table.setColumnWidth(0, 30)
-    if self.docIdToHighlight in documentIds:
-      row = documentIds.index(self.docIdToHighlight)
-      index = model.index(row, 0)
+    if self.docIdToHighlight in self.model.documentIds:
+      row = self.model.documentIds.index(self.docIdToHighlight)
+      index = self.model.index(row, 0)
       self.table.selectRow(row)
       self.table.scrollTo(index, QTableView.ScrollHint.PositionAtCenter)
       self.detailsDocID = self.docIdToHighlight
       self.docIdToHighlight = ''
 
     self.galleryAction.setVisible(self.docType.startswith('measurement'))
+    self.rerunExtractorsAction.setVisible(not self.docType.startswith('x'))        # folders have no extractor
+    self.addItemButton.setVisible(self.docType != '_tags_')
     self.changeColumnsAction.setVisible(self.docType not in ('-', '_tags_'))
     self.showHiddenAction.setText('Hide hidden items' if self.showAll else 'Show hidden items')
     self.filterW.setVisible(bool(self.filterRows))
     if self.gallery.isVisible():
-      self.paintGallery(documentIds)
+      self.paintGallery()
 
 
   def paintTableAddOnsMenu(self) -> None:
@@ -234,16 +252,12 @@ class TableView(Widget):
     self.tableAddOnMenu.setEnabled(bool(addOns))
 
 
-  def paintGallery(self, documentIds: list[str]) -> None:
-    """Show image cards and request their previews from the backend
-      Args:
-        documentIds (list[str]): document identifiers to display
-    """
+  def paintGallery(self) -> None:
+    """Show image cards in the order of the list and request their previews from the backend"""
     self.gallery.clear()
-    self.galleryDocumentIds = set(documentIds)
-    for row, docID in enumerate(documentIds):
-      name = docID if self.tableData.empty else self.tableData.iloc[row, 0]
-      item = QListWidgetItem(str(name))
+    self.galleryDocumentIds = set(self.model.documentIds)
+    for row, docID in enumerate(self.model.documentIds):
+      item = QListWidgetItem(str(self.model.df.iloc[row, 0]))
       item.setData(Qt.ItemDataRole.UserRole, docID)
       item.setSizeHint(self.gallery.gridSize())
       self.gallery.addItem(item)
@@ -264,8 +278,10 @@ class TableView(Widget):
     """
     commandType = command if isinstance(command, Command) else command[0]
     payload = [] if isinstance(command, Command) else command[1:]
-    selected = self.selectedDocumentIds()
-    if commandType is Command.NEW_ENTRY:
+    selectedRows = sorted(self.gallery.row(item) for item in self.gallery.selectedItems()) if self.gallery.isVisible() \
+                   else [row for row, checked in enumerate(self.model.checkedRows) if checked]
+    selected = list(dict.fromkeys(self.model.documentIds[row] for row in selectedRows))# tags: item in several rows
+    if commandType is Command.ADD_ITEM:
       if self.docType == 'workflow/workplan':
         WorkplanCreatorDialog(self.comm).exec()
       else:
@@ -277,10 +293,9 @@ class TableView(Widget):
         for row in range(self.gallery.count()):
           self.gallery.item(row).setSelected(selectAll)
         return
-      model = self.table.model()
-      if isinstance(model, PandasTableModel):
-        for row, checked in enumerate(model.checkedRows):
-          model.checkRow(row, not checked)
+      everything = QItemSelection(self.model.index(0, 0),
+                                  self.model.index(self.model.rowCount()-1, self.model.columnCount()-1))
+      self.table.selectionModel().select(everything, QItemSelectionModel.SelectionFlag.Toggle)  # ticks follow
     elif commandType is Command.GROUP_EDIT and selected:
       self.comm.formDoc.emit({'type': [self.docType], '_ids': selected})
       self.refresh()
@@ -326,19 +341,18 @@ class TableView(Widget):
       self.gallery.setVisible(not self.gallery.isVisible())
       self.table.setVisible(not self.gallery.isVisible())
       if self.gallery.isVisible():
-        self.paintGallery(self.modelDocumentIds())
+        self.paintGallery()
     elif commandType is Command.EXPORT_CSV:
       fileName = QFileDialog.getSaveFileName(self, 'Export list as CSV', str(Path.home()), '*.csv')[0]
       if not fileName:
         return
       if not fileName.endswith('.csv'):
         fileName += '.csv'
-      self.tableData.to_csv(fileName, index=False, quoting=csv.QUOTE_ALL)
+      self.model.df.to_csv(fileName, index=False, quoting=csv.QUOTE_ALL)
     elif commandType is Command.ADD_ON and payload:
-      documentIds = self.modelDocumentIds()
-      selectedRows = [row for row, docID in enumerate(documentIds) if not selected or docID in selected]
-      data = self.tableData.iloc[selectedRows].copy()
-      data.insert(0, 'docID', [documentIds[row] for row in selectedRows])
+      rows = selectedRows or list(range(self.model.rowCount()))
+      data = self.model.df.iloc[rows].copy()
+      data.insert(0, 'docID', [self.model.documentIds[row] for row in rows])
       callAddOn(str(payload[0]), self.comm, data, self)
     elif commandType is Command.CHANGE_COLUMNS:
       if TableHeader(self.comm, self.docType).exec():
@@ -392,11 +406,9 @@ class TableView(Widget):
     Args:
       index (QModelIndex): The index of the clicked cell
     """
-    model = self.table.model()
-    if isinstance(model, PandasTableModel):
-      docID = model.documentIds[index.row()]
-      self.detailsDocID = docID
-      self.comm.changeDetails.emit(DetailContext(docID, origin=DetailOrigin.TABLE))
+    docID = self.model.documentIds[index.row()]
+    self.detailsDocID = docID
+    self.comm.changeDetails.emit(DetailContext(docID, origin=DetailOrigin.TABLE))
 
 
   @Slot(QModelIndex)
@@ -406,10 +418,7 @@ class TableView(Widget):
     Args:
       index (QModelIndex): The index of the double clicked cell
     """
-    model = self.table.model()
-    if not isinstance(model, PandasTableModel):
-      return
-    docID = model.documentIds[index.row()]
+    docID = self.model.documentIds[index.row()]
     if self.docType == 'x0':
       self.comm.changeProject.emit(docID, '')
       self.comm.changeSidebar.emit(docID)
@@ -466,16 +475,8 @@ class TableView(Widget):
       row (int): The row index
       checked (bool): Whether the row is checked
     """
-    selection = self.table.selectionModel()
-    if selection is None:
-      return
-    index = self.table.model().index(row, 0)
-    selection.blockSignals(True)
-    try:
-      selection.select(index, (QItemSelectionModel.SelectionFlag.Select if checked else QItemSelectionModel.SelectionFlag.Deselect)
-                       | QItemSelectionModel.SelectionFlag.Rows)
-    finally:
-      selection.blockSignals(False)
+    flag = QItemSelectionModel.SelectionFlag.Select if checked else QItemSelectionModel.SelectionFlag.Deselect
+    self.table.selectionModel().select(self.model.index(row, 0), flag | QItemSelectionModel.SelectionFlag.Rows)
 
 
   @Slot()
@@ -504,7 +505,7 @@ class TableView(Widget):
       list[str]: The document IDs corresponding to the filtered rows
     """
     if self.data.empty:
-      return pd.DataFrame(), []
+      return self.data.drop(columns=['id', 'show', '_tags'], errors='ignore'), []
     base = self.data.copy()
     base = base.fillna('-')
     base = base.replace(['None', '', 'nan'], '-')
@@ -531,30 +532,6 @@ class TableView(Widget):
     return base.reset_index(drop=True), documentIds.to_list()
 
 
-  def selectedDocumentIds(self) -> list[str]:
-    """Return checked rows, or gallery selections while gallery mode is active
-    Returns:
-      list[str]: The document IDs corresponding to the selected rows
-    """
-    if self.gallery.isVisible():
-      return [str(item.data(Qt.ItemDataRole.UserRole)) for item in self.gallery.selectedItems()]
-    model = self.table.model()
-    if not isinstance(model, PandasTableModel):
-      return []
-    return [model.documentIds[row] for row, checked in enumerate(model.checkedRows) if checked]
-
-
-  def modelDocumentIds(self) -> list[str]:
-    """Return all document IDs in the table model
-    Returns:
-      list[str]: The document IDs corresponding to the table model
-    """
-    model = self.table.model()
-    if not isinstance(model, PandasTableModel):
-      return []
-    return [model.documentIds[row] for row in range(model.rowCount())]
-
-
   def synchronizeSelectionAndCheckbox(self, selected: QItemSelection, deselected: QItemSelection) -> None:
     """Synchronize selection and checkbox
 
@@ -562,15 +539,12 @@ class TableView(Widget):
       selected (QItemSelection): The selected indexes
       deselected (QItemSelection): The deselected indexes
     """
-    model = self.table.model()
-    if not isinstance(model, PandasTableModel):
-      return
     for index in selected.indexes():
-      if index.column() == 0 and not model.checkedRows[index.row()]:
-        model.checkRow(index.row(), True)
+      if index.column() == 0 and not self.model.checkedRows[index.row()]:
+        self.model.checkRow(index.row(), True)
     for index in deselected.indexes():
-      if index.column() == 0 and model.checkedRows[index.row()]:
-        model.checkRow(index.row(), False)
+      if index.column() == 0 and self.model.checkedRows[index.row()]:
+        self.model.checkRow(index.row(), False)
 
 
 def normalizeColumns(view: QTableView) -> None:
@@ -593,7 +567,7 @@ def normalizeColumns(view: QTableView) -> None:
 
 class Command(Enum):
   """Commands exposed by the document list toolbar"""
-  NEW_ENTRY = 1
+  ADD_ITEM = 1
   TOGGLE_SELECTION = 2
   GROUP_EDIT = 3
   SEQUENTIAL_EDIT = 4

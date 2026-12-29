@@ -1,5 +1,4 @@
 """A tab bar which keeps the project overview tab visually separate"""
-from PySide6.QtCore import Slot
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QTabBar
 
@@ -19,7 +18,6 @@ class ProjectTabBar(QTabBar):
     self._draggingHomeTab = False                                   # if the dragging action uses the home-tab
     self._separatorColor = QColor(separatorColor)
     self.setStyleSheet(f"QTabBar::tab:first {{ margin-right: {self._HOME_TAB_GAP}px; }}")
-    self.tabMoved.connect(self.keepHomeTabFirst)
 
 
   def paintEvent(self, event: QPaintEvent) -> None:
@@ -63,28 +61,16 @@ class ProjectTabBar(QTabBar):
 
 
   def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-    """End the potential Home-tab drag
+    """End the potential Home-tab drag; move Home back if another tab was dragged before it
 
     Args:
       event (QMouseEvent): The mouse release event
     """
     self._draggingHomeTab = False
     super().mouseReleaseEvent(event)
-
-
-  @Slot(int, int)
-  def keepHomeTabFirst(self, oldIndex: int, newIndex: int) -> None:
-    """Move Home back if another tab was dragged before it
-
-    Args:
-      oldIndex (int): The old index of the moved tab
-      newIndex (int): The new index of the moved tab
-    """
-    for index in range(self.count()):
+    for index in range(1, self.count()):
       if self.tabData(index) == self._HOME_TAB_DATA:
-        if index != 0:
-          self.moveTab(index, 0)
-        return
+        self.moveTab(index, 0)
 
 
   def markHomeTab(self, index: int) -> None:

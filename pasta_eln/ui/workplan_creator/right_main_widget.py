@@ -110,7 +110,7 @@ class RightMainWidget(QWidget):
         filledParameters = item.parameters
         defaultParameters = self.storage.getProcedureDefaultParameters(procedureID)
         for param in defaultParameters:
-          if param in filledParameters:
+          if filledParameters.get(param):                            # empty field: the default is shown in it
             defaultParameters[param] = filledParameters[param]
         workplanProcedure: WorkplanProcedure = {'procedure': procedureID, 'sample': sample, 'parameters': defaultParameters}
         workplan['procedures'].append(workplanProcedure)

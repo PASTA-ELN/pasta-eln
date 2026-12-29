@@ -34,7 +34,8 @@ def initContextMenu(widget:QWidget, pos:QPoint) -> None:
     context.addSeparator()
     action('Save image',                widget, [CommandMenu.SAVE_IMAGE],            context)
   # Action('Open file with another application', widget.changeExtractor, context, widget, name='_openExternal_')
-  action('Open folder in file browser', widget, [CommandMenu.OPEN_FILEBROWSER],      context)
+  if widget.doc['branch'][0]['path'] is not None:                                 # type: ignore[attr-defined]
+    action('Open folder in file browser', widget, [CommandMenu.OPEN_FILEBROWSER],    context)
   action('Hide',                        widget, [CommandMenu.HIDE],                  context)
   context.exec(widget.mapToGlobal(pos))
   return
@@ -51,7 +52,7 @@ def executeContextMenu(widget:QWidget, command:list[Any]) -> bool:
   Returns:
     bool: success
   """
-  filePath = Path(widget.doc['branch'][0]['path'])                                # type: ignore[attr-defined]
+  filePath = Path(widget.doc['branch'][0]['path'] or '')                          # type: ignore[attr-defined]
   if command[0] is CommandMenu.OPEN_FILEBROWSER or command[0] is CommandMenu.OPEN_EXTERNAL:
     filePath = widget.comm.basePath/filePath                                      # type: ignore[attr-defined]
     filePath = filePath if command[0] is CommandMenu.OPEN_EXTERNAL else filePath.parent
@@ -74,7 +75,7 @@ def executeContextMenu(widget:QWidget, command:list[Any]) -> bool:
     widget.comm.uiRequestTask.emit(Task.EXTRACTOR_TEST,{'fileName':path,'recipe':'/'.join(widget.doc['type']),# type: ignore[attr-defined]
                                                         'saveFig':str(saveFilePath), 'style':'html'})
   elif command[0] is CommandMenu.HIDE:
-    widget.comm.uiRequestTask.emit(Task.HIDE_SHOW, {'docID':widget.docID})        # type: ignore[attr-defined]
+    widget.comm.uiRequestTask.emit(Task.HIDE_SHOW, {'docID':widget.doc['id']})    # type: ignore[attr-defined]
   elif command[0] is CommandMenu.CHANGE_EXTRACTOR:
     widget.comm.uiRequestTask.emit(Task.EXTRACTOR_RERUN, {'docIDs':[widget.doc['id']],'recipe':command[1]})# type: ignore[attr-defined]
   else:

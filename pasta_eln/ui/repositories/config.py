@@ -1,41 +1,37 @@
 """ Config for Zenodo and Dataverse """
 import logging
 import re
-from collections.abc import Callable
 from enum import Enum
 from typing import Any
 import qtawesome as qta
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QToolButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QToolButton, QVBoxLayout,
+                               QWidget)
 from ...backend_worker.dataverse import DataverseClient
 from ...backend_worker.zenodo import ZenodoClient
-from ...configuration_file import saveConfiguration
+from ..config.tab import ConfigurationTab
 from ..gui_communicate import Communicate
-from ..gui_style import SPACE, Button, ButtonStyle, Label, shortcut
+from ..gui_style import SPACE, Button, Label
 from ..message_dialog import showMessage
 
 
-class ConfigurationRepositories(QDialog):
+class ConfigurationRepositories(ConfigurationTab):
   """ Config for Zenodo and Dataverse """
-  def __init__(self, comm:Communicate, callbackFinished:Callable[[bool],None]):
+  def __init__(self, comm:Communicate):
     """
     Initialization
 
     Args:
       comm (Communicate): shared communication object
-      callbackFinished (Callable[[bool], None]): callback invoked when the operation finishes
     """
-    super().__init__()
-    self.comm    = comm
-    conf = {'zenodo':{'url':'https://zenodo.org', 'key':''},'dataverse':{'url':'','key':'','dataverse':''},
-            'category':'', 'additional': {}}
+    super().__init__(comm)
+    conf:dict[str,Any] = {'zenodo':{'url':'https://zenodo.org', 'key':''},'dataverse':{'url':'','key':'','dataverse':''},
+                          'category':'', 'additional': {}}
     conf |= self.comm.configuration.get('repositories', {})
 
-    self.callbackFinished = callbackFinished
-    self.checkedZenodo = False
-    self.checkedDataverse = True
+    self.verified = {name: (conf[name]['url'], conf[name]['key'])              # last verified address and key
+                     for name in ('zenodo','dataverse')}
     self.setStyleSheet(f"QLineEdit {{ {self.comm.palette.get('secondaryText', 'color')} }}")
 
     # GUI elements
@@ -51,12 +47,12 @@ class ConfigurationRepositories(QDialog):
     leftSide.setSpacing(SPACE.M)
     center.addWidget(leftSideW)
     leftSide.addWidget(QLabel('Zenodo'), 0, 0)
-    leftSide.addWidget(QLabel('URL'), 1, 0)
-    self.urlZenodo = QLineEdit(conf['zenodo']['url'])                                    # type: ignore[index]
+    leftSide.addWidget(QLabel('Server address'), 1, 0)
+    self.urlZenodo = QLineEdit(conf['zenodo']['url'])
     self.urlZenodo.setMinimumWidth(350)
     leftSide.addWidget(self.urlZenodo, 1, 1)
     leftSide.addWidget(QLabel('API key'), 2, 0)
-    self.apiZenodo = QLineEdit(conf['zenodo']['key'])                                    # type: ignore[index]
+    self.apiZenodo = QLineEdit(conf['zenodo']['key'])
     leftSide.addWidget(self.apiZenodo, 2, 1)
     self.apiZenodo.setEchoMode(QLineEdit.EchoMode.Password)
     self.zenodoToggle = QToolButton()
@@ -87,15 +83,15 @@ class ConfigurationRepositories(QDialog):
     rightSide.setSpacing(SPACE.M)
     center.addWidget(rightSideW)
     rightSide.addWidget(QLabel('Dataverse'), 0, 0)
-    rightSide.addWidget(QLabel('URL'), 1, 0)
-    self.urlDatavese = QLineEdit(conf['dataverse']['url'])                               # type: ignore[index]
+    rightSide.addWidget(QLabel('Server address'), 1, 0)
+    self.urlDatavese = QLineEdit(conf['dataverse']['url'])
     self.urlDatavese.setMinimumWidth(350)
     rightSide.addWidget(self.urlDatavese, 1, 1)
     self.dataverseButton1 = Button('Verify', self, [Command.CHECK_DV1], tooltip='Verify Dataverse server details')
     self.dataverseButton1.setMinimumWidth(100)
     rightSide.addWidget(self.dataverseButton1, 1, 3)
     rightSide.addWidget(QLabel('API key'), 2, 0)
-    self.apiDataverse = QLineEdit(conf['dataverse']['key'])                              # type: ignore[index]
+    self.apiDataverse = QLineEdit(conf['dataverse']['key'])
     self.apiDataverse.setEchoMode(QLineEdit.EchoMode.Password)
     self.dataverseToggle = QToolButton()
     self.dataverseToggle.setCheckable(True)
@@ -115,7 +111,10 @@ class ConfigurationRepositories(QDialog):
     rightSide.addWidget(self.dataverseButton2, 2, 3)
     rightSide.addWidget(QLabel('Sub-Dataverse'), 3, 0)
     self.dvDataverse = QComboBox()
-    self.dvDataverse.addItem(conf['dataverse']['dataverse'])                             # type: ignore[index]
+    self.dvDataverse.setPlaceholderText('- please select -')
+    if stored := conf['dataverse']['dataverse']:
+      self.dvDataverse.addItem(stored, stored)
+      self.dvDataverse.setCurrentIndex(0)                              # not automatic with a placeholder text
     self.dvDataverse.setStyleSheet(self.comm.palette.get('secondaryText', 'color'))
     rightSide.addWidget(self.dvDataverse, 3, 1)
 
@@ -127,11 +126,14 @@ class ConfigurationRepositories(QDialog):
     mainL.addLayout(buttonLineL)
     Button('Help', self, [Command.HELP], buttonLineL, tooltip='Help for this dialog')
     buttonLineL.addStretch(1)
-    Button('Cancel', self, [Command.CANCEL], buttonLineL, tooltip='Discard changes')
-    self.saveBtn = Button('Save', self, [Command.SAVE], buttonLineL, tooltip='Save changes',
-                          style=ButtonStyle.HIGHLIGHTED)
-    self.saveShortcut = shortcut('Ctrl+Return', self, lambda: self.execute([Command.SAVE]))
 
+    # changed entries have to be verified again
+    for widget, buttons in ((self.urlZenodo,    [self.zenodoButton]),
+                            (self.apiZenodo,    [self.zenodoButton]),
+                            (self.urlDatavese,  [self.dataverseButton1, self.dataverseButton2]),
+                            (self.apiDataverse, [self.dataverseButton2])):
+      for button in buttons:
+        widget.textChanged.connect(lambda _, button=button: button.setTestResult(None))
 
   def execute(self, command:list[Any]) -> None:
     """
@@ -143,76 +145,106 @@ class ConfigurationRepositories(QDialog):
     if command[0] is Command.CHECK_ZENODO:
       url = self.urlZenodo.text().strip()
       if re.match(r'(http:|https:)+\/\/[\w\.]+', url) is None:
-        showMessage(self, 'Repository configuration error', 'Invalid URL')
+        showMessage(self, 'Repository configuration error', 'Invalid server address')
         return
       api = self.apiZenodo.text().strip()
       if re.match(r'\w{60}', api) is None:
         showMessage(self, 'Repository configuration error', 'Invalid API key')
         return
-      clientZ = ZenodoClient(url, api)
-      success, message = clientZ.checkServer()
+      try:
+        success, message = ZenodoClient(url, api).checkServer()
+      except Exception as e:
+        success, message = False, f'Could not verify {url}: {e}'
+      self.zenodoButton.setTestResult(success)
       if success:
-        self.zenodoButton.setTestResult(True)
-        self.checkedZenodo = True
+        self.verified['zenodo'] = (url, api)
       else:
-        self.zenodoButton.setTestResult(False)
         showMessage(self, 'Repository configuration error', message)
 
     elif command[0] is Command.CHECK_DV1:
       url = self.urlDatavese.text().strip()
       if re.match(r'(http:|https:)+\/\/[\w\.]+', url) is None:
-        showMessage(self, 'Repository configuration error', 'Invalid URL')
+        showMessage(self, 'Repository configuration error', 'Invalid server address')
         return
-      clientD = DataverseClient(url, '', '')
-      success, message = clientD.checkServer()
-      if success:
-        self.dataverseButton1.setTestResult(True)
-      else:
-        self.dataverseButton1.setTestResult(False)
+      try:
+        success, message = DataverseClient(url, '', '').checkServer()
+      except Exception as e:
+        success, message = False, f'Could not verify {url}: {e}'
+      self.dataverseButton1.setTestResult(success)
+      if not success:
         showMessage(self, 'Repository configuration error', message)
 
     elif command[0] is Command.CHECK_DV2:
       url = self.urlDatavese.text().strip()
       if re.match(r'(http:|https:)+\/\/[\w\.]+', url) is None:
-        showMessage(self, 'Repository configuration error', 'Invalid URL')
+        showMessage(self, 'Repository configuration error', 'Invalid server address')
         return
       api = self.apiDataverse.text().strip()
       if re.match(r'\w{8}-\w{4}-\w{4}-\w{4}-\w{12}', api) is None:
         showMessage(self, 'Repository configuration error', 'Invalid API key')
         return
-      clientD = DataverseClient(url, api, '')
-      if success := clientD.checkAPIKey():
-        self.dataverseButton2.setTestResult(True)
-        self.checkedDataverse = True
-        self.dvDataverse.clear()
-        for data in clientD.getDataverseList():
-          self.dvDataverse.addItem(f"{data.get('title')} - {data.get('id')}", data.get('id'))
-      else:
+      try:
+        clientD = DataverseClient(url, api, '')
+        if not clientD.checkAPIKey():
+          raise ValueError('Invalid API key')
+        if isinstance(dataverses := clientD.getDataverseList(), str):                          # error message
+          raise ValueError(dataverses)
+      except Exception as e:
         self.dataverseButton2.setTestResult(False)
-        showMessage(self, 'Repository configuration error', 'Invalid API key')
+        showMessage(self, 'Repository configuration error', f'Could not verify {url}: {e}')
+        return
+      self.dataverseButton2.setTestResult(True)
+      self.verified['dataverse'] = (url, api)
+      current = self.dvDataverse.currentData()
+      self.dvDataverse.clear()
+      for data in dataverses:
+        self.dvDataverse.addItem(f"{data.get('title')} - {data.get('id')}", data.get('id'))
+      self.dvDataverse.setCurrentIndex(self.dvDataverse.findData(current))            # -1: user has to select
 
-    elif command[0] is Command.CANCEL:
-      self.reject()
-      self.callbackFinished(False)
-
-    elif command[0] is Command.SAVE:
-      if 'repositories' not in self.comm.configuration:
-        self.comm.configuration['repositories'] = {}
-      if self.checkedZenodo:
-        self.comm.configuration['repositories']['zenodo'] = {'url':self.urlZenodo.text(),
-                                                             'key':self.apiZenodo.text()}
-      if self.checkedDataverse:
-        self.comm.configuration['repositories']['dataverse'] = {'url':self.urlDatavese.text(),
-                                                          'key':self.apiDataverse.text(),
-                                                          'dataverse':self.dvDataverse.currentData()}
-      saveConfiguration(self.comm.configuration)
-      self.accept()
-      self.callbackFinished(False)
     elif command[0] is Command.HELP:
-      QDesktopServices.openUrl(QUrl('https://pasta-eln.github.io/pasta-eln/repositories.html'))
+      QDesktopServices.openUrl(QUrl('https://pasta-eln.github.io/pasta-eln/exchange.html#dataverse1'))
     else:
       logging.error('Got some button, without definition %s', command)
     return
+
+
+  def check(self) -> str:
+    """
+    Check that changed entries were verified
+
+    Returns:
+      str: message to the user, if the entries cannot be saved; else empty
+    """
+    for name, url, key in (('zenodo',    self.urlZenodo.text().strip(),   self.apiZenodo.text().strip()),
+                           ('dataverse', self.urlDatavese.text().strip(), self.apiDataverse.text().strip())):
+      if (url or key) and (url, key) != self.verified[name]:
+        return f'The entries of {name.capitalize()} were changed. Verify them first. To remove the server, empty the ' \
+               'server address and API key.'
+    if self.apiDataverse.text().strip() and self.dvDataverse.count() and not self.dvDataverse.currentData():
+      return 'Select a sub-dataverse.'
+    return ''
+
+
+  def save(self, configuration:dict[str,Any]) -> str:
+    """
+    Store the entries
+
+    Args:
+      configuration (dict): configuration to change
+
+    Returns:
+      str: reason for a restart; empty if none is required
+    """
+    repositories = configuration.setdefault('repositories', {})
+    for name, url, key in (('zenodo',    self.urlZenodo.text().strip(),   self.apiZenodo.text().strip()),
+                           ('dataverse', self.urlDatavese.text().strip(), self.apiDataverse.text().strip())):
+      if not url and not key:
+        repositories.pop(name, None)
+      elif key or name in repositories:                           # do not store the default address of Zenodo
+        repositories[name] = {'url':url, 'key':key}
+    if 'dataverse' in repositories:
+      repositories['dataverse']['dataverse'] = self.dvDataverse.currentData() or ''
+    return ''
 
 
 class Command(Enum):
@@ -221,5 +253,3 @@ class Command(Enum):
   CHECK_DV1   = 2
   CHECK_DV2   = 3
   HELP        = 4
-  SAVE        = 5
-  CANCEL      = 6

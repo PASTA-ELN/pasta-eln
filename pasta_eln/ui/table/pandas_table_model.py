@@ -1,8 +1,11 @@
 """A Qt table model that exposes a pandas DataFrame to a QTableView"""
+import re
 from typing import Any, override
 import pandas as pd
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
+
+NUMBER = r'([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)'                              # number in filters and table cells
 
 
 class PandasTableModel(QAbstractTableModel):
@@ -141,7 +144,9 @@ class PandasTableModel(QAbstractTableModel):
 
   @override
   def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
-    """ Sorts the table by the given column and order
+    """ Sorts the table by the given column and order: numbers by value, before all texts
+    - ticks and highlight stay on their items
+
     Args:
       column (int): The column to sort by
       order (Qt.SortOrder): The order to sort by. Defaults to Qt.SortOrder.AscendingOrder
@@ -150,11 +155,14 @@ class PandasTableModel(QAbstractTableModel):
       # ignore the first column (checkboxes) maybe implement later
       return
     self.layoutAboutToBeChanged.emit()
-    ascending = order == Qt.SortOrder.AscendingOrder
-    dfColumn  = self.df.columns[column - 1]
-    sortedDF  = self.df.sort_values(by=dfColumn, ascending=ascending)
-    self.checkedRows = [self.checkedRows[i] for i in sortedDF.index]
-    self.documentIds = [self.documentIds[i] for i in sortedDF.index]
-    self.nameColors  = [self.nameColors[i] for i in sortedDF.index]
-    self.df = sortedDF.reset_index(drop=True)
+    cells = [str(cell) for cell in self.df.iloc[:, column - 1]]
+    keys  = [(0, float(cell), '') if re.fullmatch(NUMBER, cell) else (1, 0., cell) for cell in cells]
+    rows  = sorted(range(len(keys)), key=lambda row: keys[row], reverse=order == Qt.SortOrder.DescendingOrder)
+    self.checkedRows = [self.checkedRows[i] for i in rows]
+    self.documentIds = [self.documentIds[i] for i in rows]
+    self.nameColors  = [self.nameColors[i] for i in rows]
+    self.df = self.df.iloc[rows].reset_index(drop=True)
+    newRows = {old: new for new, old in enumerate(rows)}
+    indexes = self.persistentIndexList()                                     # incl. the highlight of the view
+    self.changePersistentIndexList(indexes, [self.index(newRows[i.row()], i.column()) for i in indexes])
     self.layoutChanged.emit()

@@ -8,9 +8,9 @@ import tempfile
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QByteArray, QEvent, QObject, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QIcon, QKeyEvent, QPixmap
-from PySide6.QtWidgets import QApplication, QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox, QSplitter
+from PySide6.QtWidgets import QApplication, QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox, QWidget
 from pasta_eln import __version__
 from pasta_eln.addons import installPythonPackages, updateAddOnList
 from pasta_eln.backend_worker.worker import Task
@@ -19,6 +19,7 @@ from pasta_eln.constants import aboutMessage, shortcuts
 from pasta_eln.installation_tools import hardRestart
 from pasta_eln.ui.body.body import Body
 from pasta_eln.ui.config.main import Configuration
+from pasta_eln.ui.config.setup import ConfigurationSetup
 from pasta_eln.ui.data_hierarchy.doc_types_eln import importDocTypes
 from pasta_eln.ui.data_hierarchy.editor import SchemeEditor
 from pasta_eln.ui.definitions.editor import Editor as DefinitionsEditor
@@ -51,8 +52,7 @@ class MainWindow(QMainWindow):
       self.comm.palette.setTheme()
       self.comm.docTypesChanged.connect(self.paint)
     else:
-      configWindow = Configuration(self.comm, 'setup')
-      configWindow.exec()
+      ConfigurationSetup(self.comm).exec()
       self.setCentralWidget(QLabel('Error: No configuration is available.'))
       return
     self.comm.formDoc.connect(self.formDoc)
@@ -68,7 +68,7 @@ class MainWindow(QMainWindow):
     menu = self.menuBar()
     projectMenu = menu.addMenu('&Project')
     self.projectActions = [
-        action('Import files…',            self, Command.IMPORT_FILES, projectMenu),
+        action('Add files…',               self, Command.ADD_FILES, projectMenu),
         action('&Export project as ELN',   self, Command.EXPORT_ELN,   projectMenu),
         action('&Import ELN into project', self, Command.IMPORT_ELN,   projectMenu),
         action('&Upload project to repository', self, Command.REPOSITORY, projectMenu),
@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
     action('&Configuration',            self, Command.CONFIG, helpMenu, keySequence='Ctrl+0')
     developerMenu = helpMenu.addMenu('&Developer tools')
     action('Verify database',           self, Command.CHECK_DB, developerMenu, keySequence='Ctrl+?')
+    action('Setup',                     self, Command.SETUP, developerMenu)
     action('Restart application',       self, Command.RESTART, developerMenu, keySequence='F9')
     action('Capture window screenshot', self, Command.SCREENSHOT, developerMenu, keySequence='F12')
     # F12 must remain available while a modal dialog (for example Form) is open
@@ -113,31 +114,47 @@ class MainWindow(QMainWindow):
       self.application.installEventFilter(self)
 
     # GUI elements
-    self.splitter = QSplitter(handleWidth=3)
-    self.setCentralWidget(self.splitter)                                # Set the central widget of the Window
+    # Project and table views in the center; sidebar and Details as fixed docks to allow docking next to them
     self.body = Body(self.comm)                                                        # body with information
+    self.setCentralWidget(self.body)
     self.sidebar = ProjectSidebar(self.comm)                                            # sidebar with buttons
-    self.splitter.addWidget(self.sidebar)
-    self.splitter.addWidget(self.body)
-    self.splitter.splitterMoved.connect(self.onMainSplitterMoved)
-    self.body.splitter.splitterMoved.connect(self.onDetailsSplitterMoved)
+    for corner, area in ((Qt.Corner.TopLeftCorner,     Qt.DockWidgetArea.LeftDockWidgetArea),
+                         (Qt.Corner.BottomLeftCorner,  Qt.DockWidgetArea.LeftDockWidgetArea),
+                         (Qt.Corner.TopRightCorner,    Qt.DockWidgetArea.RightDockWidgetArea),
+                         (Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)):
+      self.setCorner(corner, area)                                       # sidebar and Details use full height
+    fixedDocks = []
+    for name, widget, area in (('sidebarDock', self.sidebar,       Qt.DockWidgetArea.LeftDockWidgetArea),
+                               ('detailsDock', self.body.detailsW, Qt.DockWidgetArea.RightDockWidgetArea)):
+      dock = QDockWidget(self)
+      dock.setObjectName(name)
+      dock.setWidget(widget)
+      dock.setTitleBarWidget(QWidget())                                       # no title bar: no drag and drop
+      dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+      self.addDockWidget(area, dock)
+      fixedDocks.append(dock)
     # Lab companion: only if configured by hand and the provider package is installed
-    llmConfiguration = self.comm.configuration.get('llm', {})
-    if llmConfiguration.get('model') and llmConfiguration.get('provider') in ('anthropic', 'openai') \
-        and importlib.util.find_spec(llmConfiguration['provider']):
+    self.labCompanionDock: QDockWidget | None = None
+    llm = self.comm.configuration.get('llm', {})
+    llmProfile = llm.get('profiles', {}).get(llm.get('active', ''), {})
+    if llmProfile.get('model') and llmProfile.get('provider') in ('anthropic', 'openai') \
+        and importlib.util.find_spec(llmProfile['provider']):
       from pasta_eln.lab_companion.main import LabCompanion
-      self.labCompanionDock = QDockWidget('Lab companion', self)
+      self.labCompanionDock = QDockWidget(f"Lab companion ({llm['active']})", self)
       self.labCompanionDock.setObjectName('labCompanionDock')
-      self.labCompanionDock.setWidget(LabCompanion(self.comm, llmConfiguration))
+      self.labCompanionDock.setWidget(LabCompanion(self.comm))
       self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.labCompanionDock)
       helpMenu.addAction(self.labCompanionDock.toggleViewAction())
 
     self.paint()
-    def _resizeSplitter() -> None:
-      """Restore the sidebar width from the GUI configuration"""
-      sidebarWidth = self.comm.configuration['uiState']['sidebarWidth']
-      self.splitter.setSizes([sidebarWidth, self.splitter.width() - sidebarWidth])
-    QTimer.singleShot(0, _resizeSplitter)
+    def _restoreDocks() -> None:
+      """Restore dock sizes and positions from the GUI configuration"""
+      if dockState:= self.comm.configuration['uiState']['dockState']:
+        self.restoreState(QByteArray.fromBase64(dockState.encode()))
+      else:
+        self.resizeDocks(fixedDocks, [280, 360], Qt.Orientation.Horizontal)
+      fixedDocks[1].hide()                                                       # Details: shown on selection
+    QTimer.singleShot(0, _restoreDocks)
 
 
   @Slot(str)
@@ -159,17 +176,6 @@ class MainWindow(QMainWindow):
     return
 
 
-  def onMainSplitterMoved(self, _position: int, _index: int) -> None:
-    """Persist the global sidebar width after it is resized
-    """
-    self.comm.saveUIState(sidebarWidth=self.splitter.sizes()[0])
-
-
-  def onDetailsSplitterMoved(self, _position: int, _index: int) -> None:
-    """Persist the global details-pane width after it is resized """
-    self.comm.saveUIState(detailsWidth=self.body.splitter.sizes()[1])
-
-
   def paintProjectActions(self) -> None:
     """Enable project-scoped menu actions only when a project is open"""
     for projectAction in self.projectActions:
@@ -185,6 +191,8 @@ class MainWindow(QMainWindow):
     """
     if self.application is not None:
       self.application.removeEventFilter(self)
+    if self.comm.configuration:
+      self.comm.saveUIState(dockState=bytes(self.saveState().toBase64().data()).decode())
     if self.comm and hasattr(self.comm, 'backendThread') and self.comm.backendThread:
       self.comm.shutdownBackendThread()
     event.accept()
@@ -228,16 +236,16 @@ class MainWindow(QMainWindow):
     # file menu
     commandType = command if isinstance(command, Command) else command[0]
     payload = [] if isinstance(command, Command) else command[1:]
-    projectCommands = (Command.IMPORT_FILES, Command.EXPORT_ELN, Command.IMPORT_ELN, Command.REPOSITORY,
+    projectCommands = (Command.ADD_FILES, Command.EXPORT_ELN, Command.IMPORT_ELN, Command.REPOSITORY,
                        Command.DELETE_PROJECT)
     if commandType in projectCommands and not self.comm.projectID:
       logging.critical('Open a project before using this action.')
       return
-    if commandType is Command.IMPORT_FILES:
-      fileNames, _ = QFileDialog.getOpenFileNames(self, 'Import files', str(Path.home()), 'All files (*)')
+    if commandType is Command.ADD_FILES:
+      fileNames, _ = QFileDialog.getOpenFileNames(self, 'Add files', str(Path.home()), 'All files (*)')
       project = self.body.tabWidget.widget(0)
       if fileNames and isinstance(project, Project):
-        project.execute([ProjectCommand.IMPORT_FILES, fileNames])
+        project.execute([ProjectCommand.ADD_FILES, fileNames])
     elif commandType is Command.EXPORT_ELN:
       fileName = QFileDialog.getSaveFileName(self, 'Export project as ELN', str(Path.home()), '*.eln')[0]
       if fileName != '':
@@ -247,7 +255,13 @@ class MainWindow(QMainWindow):
     elif commandType is Command.IMPORT_ELN:
       fileName = QFileDialog.getOpenFileName(self, 'Import ELN file', str(Path.home()), '*.eln')[0]
       if fileName != '':
-        importDocTypes(self.comm, self, fileName)                       # docTypes that differ from this group
+        schemas = {docType: self.comm.dataHierarchyNodes[docType] for docType in self.comm.docTypesTitles}
+        tasks = importDocTypes(self, schemas, fileName)                 # docTypes that differ from this group
+        if tasks is None:
+          return
+        if tasks:
+          self.comm.uiSendSQL.emit(tasks)
+          self.comm.start()                                                                  # reload docTypes
         self.comm.uiRequestTask.emit(Task.IMPORT_ELN, {'fileName': fileName, 'projID': self.comm.projectID})
         self.comm.changeProject.emit(self.comm.projectID, '')
     elif commandType is Command.REPOSITORY:
@@ -269,9 +283,9 @@ class MainWindow(QMainWindow):
       self.comm.changeSidebar.emit('')
     # system menu
     elif commandType is Command.CHANGE_PG:
-      self.comm.configuration['defaultProjectGroup'] = payload[0]
-      saveConfiguration(self.comm.configuration)
-      self.comm.start(payload[0])
+      if self.comm.start(payload[0]):
+        self.comm.configuration['defaultProjectGroup'] = payload[0]
+        saveConfiguration(self.comm.configuration)
     elif commandType is Command.SYNC_SEND_ALL:
       self.comm.uiRequestTask.emit(Task.SYNC_ELAB, {'projGroup': self.comm.projectGroup, 'subtask': 'sA'})
     elif commandType is Command.SYNC_SEND:
@@ -288,8 +302,7 @@ class MainWindow(QMainWindow):
     elif commandType is Command.DEFINITIONS:
       DefinitionsEditor(self.comm).exec()
     elif commandType is Command.TEST1:
-      fileName = QFileDialog.getOpenFileName(self, 'Open file for extractor test', str(Path.home()), '*.*')[0]
-      if fileName is not None:
+      if fileName := QFileDialog.getOpenFileName(self, 'Open file for extractor test', str(Path.home()), '*.*')[0]:
         self.comm.uiRequestTask.emit(Task.EXTRACTOR_TEST,
                                      {'fileName': fileName, 'style': 'html', 'recipe': '', 'saveFig': ''})
     elif commandType is Command.UPDATE:
@@ -302,6 +315,8 @@ class MainWindow(QMainWindow):
     elif commandType is Command.CONFIG:
       dialogC = Configuration(self.comm)
       dialogC.exec()
+      if self.labCompanionDock is not None:                                 # profile switched without restart
+        self.labCompanionDock.setWindowTitle(f"Lab companion ({self.comm.configuration['llm']['active'] or 'off'})")
     # remainder
     elif commandType is Command.WEBSITE:
       QDesktopServices.openUrl(QUrl('https://pasta-eln.github.io/pasta-eln/'))
@@ -313,6 +328,8 @@ class MainWindow(QMainWindow):
       showMessage(self, 'Keyboard shortcuts', shortcuts, 'Information')
     elif commandType is Command.ABOUT:
       showMessage(self, 'About', f'{aboutMessage}Environment: {sys.prefix}\n', 'Information')
+    elif commandType is Command.SETUP:
+      ConfigurationSetup(self.comm).exec()
     elif commandType is Command.RESTART:
       hardRestart()
     elif commandType is Command.SCREENSHOT:
@@ -347,8 +364,9 @@ class MainWindow(QMainWindow):
       MessageDialog(self, 'Database verification', json.loads(reportText),
                     style='QScrollArea { min-height: 400px; }').exec()
       return
-    elif task not in (Task.EXTRACTOR_TEST, Task.EXTRACTOR_RERUN, Task.DELETE_DOC, Task.EXPORT_ELN, Task.IMPORT_ELN,
-                      Task.SYNC_ELAB):                              # e.g. extractor tests work out of the box
+    elif task is Task.SYNC_ELAB:
+      self.comm.reloadViews.emit()
+    elif task not in (Task.EXTRACTOR_TEST, Task.EXTRACTOR_RERUN, Task.DELETE_DOC, Task.EXPORT_ELN, Task.IMPORT_ELN):
       logging.error('Unknown task in showReport: %s', task, exc_info=True)
     showMessage(self, 'Report', reportText, image=image)
 
@@ -379,4 +397,5 @@ class Command(Enum):
   SYNC_SEND_ALL  = 22
   SYNC_GET_ALL   = 23
   DELETE_PROJECT = 24
-  IMPORT_FILES   = 25
+  ADD_FILES      = 25
+  SETUP          = 26

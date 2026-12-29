@@ -12,8 +12,8 @@ Installation and Troubleshooting Instructions
       </div>
    </div>
 
-**Overview**: Install Pasta-ELN on :ref:`Windows <windows_installation>`, :ref:`Linux <linux_installation>`, and :ref:`MacOS <macOS_installation>`.
-Pasta-ELN requires Python 3.12 or newer. General :ref:`Troubleshooting <troubleshooting>` tips are provided at the end.
+**Overview**: Install PASTA-ELN on :ref:`Windows <windows_installation>`, :ref:`Linux <linux_installation>`, and :ref:`MacOS <macOS_installation>`.
+PASTA-ELN requires Python 3.12 or newer. General :ref:`Troubleshooting <troubleshooting>` tips are provided at the end.
 
 .. _windows_installation:
 
@@ -154,10 +154,10 @@ Open terminal and copy-paste following content:
 Troubleshooting Instructions
 ----------------------------
 
-**Error:** Installing Pasta-ELN leads to a syntax error
+**Error:** Installing PASTA-ELN leads to a syntax error
    **Solution**
       - Verify that you use Python version 3.12 or newer. (execute 'python' on the command-shell)
-      - Verify that you do not use conda. (Pasta-ELN installation spins up its own pip-environment.)
+      - Verify that you do not use conda. (PASTA-ELN installation spins up its own pip-environment.)
       - (Linux) Verify that you do not use a python environment inside another python environment. When you open a new terminal does it start with (...)?
 
 
