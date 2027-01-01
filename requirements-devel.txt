@@ -3,28 +3,28 @@
 # - make sure you search-replace each individually '-' -> '=='
 
 # mypy
-mypy==2.4.1
+mypy==2.5.0
 mypy_extensions==1.2.0
-openai==3.69.1  # optional for lab companion: mypy needs its types
+openai==3.76.1  # optional for lab companion: mypy needs its types
 pathspec==1.1.1
 typing_extensions==4.16.0
 types-requests==2.33.0.20261030
 
 # pylint
-astroid==4.3.4
+astroid==4.4.2
 dill==0.4.1
 isort==9.0.2
 mccabe==0.7.0
-pylint==4.1.4
+pylint==4.2.1
 tomlkit==0.15.3
 
 # sphinx
 alabaster==1.0.0
 babel==2.19.0
 docutils==0.22.4
-imagesize==2.0.1
+imagesize==2.0.2
 roman-numerals==4.1.0
-snowballstemmer==3.1.1
+snowballstemmer==3.2.1
 sphinx==9.1.1
 sphinxcontrib-applehelp==2.0.0
 sphinxcontrib-devhelp==2.0.0
@@ -39,30 +39,30 @@ sourcery==1.46.0
 
 #pre-commit
 cfgv==3.5.0
-distlib==0.4.4
-filelock==4.3.2
+distlib==0.4.5
+filelock==4.7.0
 identify==2.6.20
 nodeenv==1.12.0
-platformdirs==4.14.9
+platformdirs==4.16.0
 pre-commit==4.7.0
-pyyaml==6.0.4
-virtualenv==21.15.14
+pyyaml==6.0.5
+virtualenv==21.19.0
 
 # pudb
-jedi==0.20.1
-parso==0.8.7
+jedi==0.20.2
+parso==0.8.8
 pudb==2026.1
-urwid==5.2.1
-urwid-readline==0.15.1
-wcwidth==0.9.5
+urwid==5.4.0
+urwid-readline==0.17.0
+wcwidth==0.9.6
 
 # coverage
-coverage==7.17.5
+coverage==7.18.1
 
 # pytest
 iniconfig==2.3.1
 pluggy==1.7.0
-pygments==2.21.0
+pygments==2.21.1
 pytest==9.2.0
 
 # pytest-qt
